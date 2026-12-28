@@ -2,18 +2,17 @@
   <img src="docs/readme-banner.png" width="100%" alt="xnotes: a handwriting-first notebook for Android" />
 </p>
 
+<h2 align="center">XNotesVivoEnhanced（xnotes · vivo 加强版）</h2>
+
 <p align="center">
-  <a href="https://github.com/shardulvs/xnotes-android/releases/latest"><img src="https://img.shields.io/github/v/release/shardulvs/xnotes-android?style=flat-square&label=release&color=blue" alt="Release" /></a>
-  <a href="https://f-droid.org/en/packages/com.xnotes"><img src="https://img.shields.io/f-droid/v/com.xnotes?style=flat-square" alt="F-Droid" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
-  <a href="https://github.com/sponsors/shardulvs"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ec6cb9?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor" /></a>
+  基于开源项目 <a href="https://github.com/shardulvs/xnotes-android">shardulvs/xnotes-android</a> 修改，专为 <strong>vivo Pad 5e + vivo Pencil 2（标准版）+ OriginOS 6</strong> 优化增强。应用名仍保持 <code>xnotes</code>，当前版本 <strong>v0.9.15</strong>。
 </p>
 
 <p align="center">
-  <a href="https://f-droid.org/en/packages/com.xnotes"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" height="70" alt="Get it on F-Droid" /></a>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/shardulvs/xnotes-android"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/fcd1807c8f8d2b8a5e27d4214ac4d472ed045598/assets/graphics/badge_obtainium.png" height="70" alt="Get it on Obtainium" /></a>
-  <a href="https://play.google.com/store/apps/details?id=com.xnotes"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" height="70" alt="Get it on Google Play" /></a>
+  <a href="https://github.com/But1236/XNotesVivoEnhanced"><img src="https://img.shields.io/badge/version-0.9.15-blue?style=flat-square" alt="Version 0.9.15" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+  <a href="https://github.com/But1236/XNotesVivoEnhanced/issues/new"><img src="https://img.shields.io/badge/feedback-Issues-green?style=flat-square" alt="Feedback" /></a>
 </p>
 
 <p align="center">
@@ -29,19 +28,6 @@
 </p>
 
 ---
-
-<h2 align="center">XNotesVivoEnhanced（xnotes · vivo 加强版）</h2>
-
-<p align="center">
-  基于开源项目 <a href="https://github.com/shardulvs/xnotes-android">shardulvs/xnotes-android</a> 修改，专为 <strong>vivo Pad 5e + vivo Pencil 2（标准版）+ OriginOS 6</strong> 优化增强。应用名仍保持 <code>xnotes</code>，当前版本 <strong>v0.9.15</strong>。
-</p>
-
-<p align="center">
-  <a href="https://github.com/But1236/XNotesVivoEnhanced"><img src="https://img.shields.io/badge/version-0.9.15-blue?style=flat-square" alt="Version 0.9.15" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
-  <a href="https://github.com/But1236/XNotesVivoEnhanced/issues/new"><img src="https://img.shields.io/badge/feedback-Issues-green?style=flat-square" alt="Feedback" /></a>
-</p>
 
 ---
 
