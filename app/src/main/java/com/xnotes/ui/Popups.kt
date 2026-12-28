@@ -407,19 +407,66 @@ fun EraserConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
     }
 }
 
-/** Select-tool configuration popup: just a SWITCH BACK toggle, mirroring the eraser's. */
+/** Select-tool configuration popup: switch back & auto-select pasted images. */
 @Composable
 fun SelectConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
     val base = remember { editor.toolConfig(Tool.SELECT) }
     var switchBack by remember { mutableStateOf(base.switchBackAfterSelect) }
+    var autoSelectAfterPaste by remember { mutableStateOf(base.autoSelectAfterPasteImage) }
 
-    fun emit() = editor.updateToolConfig(Tool.SELECT, base.copy(switchBackAfterSelect = switchBack))
+    fun emit() = editor.updateToolConfig(
+        Tool.SELECT,
+        base.copy(
+            switchBackAfterSelect = switchBack,
+            autoSelectAfterPasteImage = autoSelectAfterPaste,
+        ),
+    )
 
     ToolMenu(stringResource(R.string.title_select), onDismiss) {
         // Re-arm the previous pen/highlighter once a selection action (move, resize, delete,
         // cut, copy, duplicate) finishes, so a quick edit doesn't strand you in select.
         MenuCard(buildList<MenuGroup> {
             add { MenuSwitch(stringResource(R.string.caption_switch_back), switchBack) { switchBack = it; emit() } }
+            add { MenuSwitch(stringResource(R.string.caption_auto_select_after_paste), autoSelectAfterPaste) { autoSelectAfterPaste = it; emit() } }
+        })
+    }
+}
+
+/** Lasso-tool configuration popup: freehand/rect mode, screenshot lasso, switch to select, select images. */
+@Composable
+fun LassoConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
+    val base = remember { editor.toolConfig(Tool.LASSO) }
+    var rectMode by remember { mutableStateOf(base.lassoRectMode) }
+    var screenshotMode by remember { mutableStateOf(base.lassoScreenshotMode) }
+    var switchToSelect by remember { mutableStateOf(base.switchToSelectAfterLasso) }
+    var selectImages by remember { mutableStateOf(base.lassoSelectImages) }
+
+    fun emit() = editor.updateToolConfig(
+        Tool.LASSO,
+        base.copy(
+            lassoRectMode = rectMode,
+            lassoScreenshotMode = screenshotMode,
+            switchToSelectAfterLasso = switchToSelect,
+            lassoSelectImages = selectImages,
+        ),
+    )
+
+    ToolMenu(stringResource(R.string.tool_lasso), onDismiss) {
+        MenuCard(buildList<MenuGroup> {
+            add {
+                MenuSegmented(
+                    listOf(stringResource(R.string.lasso_mode_freehand), stringResource(R.string.lasso_mode_rect)),
+                    selected = if (rectMode) 1 else 0,
+                ) { i ->
+                    rectMode = i == 1
+                    emit()
+                }
+            }
+        })
+        MenuCard(buildList<MenuGroup> {
+            add { MenuSwitch(stringResource(R.string.lasso_screenshot_mode), screenshotMode) { screenshotMode = it; emit() } }
+            add { MenuSwitch(stringResource(R.string.lasso_switch_to_select), switchToSelect) { switchToSelect = it; emit() } }
+            add { MenuSwitch(stringResource(R.string.lasso_select_images), selectImages) { selectImages = it; emit() } }
         })
     }
 }

@@ -227,6 +227,7 @@ class InfiniteInteraction(
     var bandRect: Rect? = null
         private set
     val lassoPoints = ArrayList<Pt>()
+    private var lassoOrigin = Pt.ZERO
     private var bandAnchor = Pt.ZERO
 
     // The live transform drag.
@@ -582,7 +583,17 @@ class InfiniteInteraction(
      */
     private fun armLongPress(at: Pt, onSelection: Boolean, isFinger: Boolean) {
         cancelLongPress()
-        if (!isFinger || onSelection) return
+        val stylusLassoMenu = !isFinger && tool == Tool.LASSO && !configFor(Tool.LASSO).lassoScreenshotMode
+        if ((!isFinger && !stylusLassoMenu) || onSelection) return
+        if (stylusLassoMenu) {
+            longPressLocked = null
+            longPressCandidate = null
+            longPressAt = at
+            val r = Runnable { triggerLongPress() }
+            longPressRunnable = r
+            handler.postDelayed(r, InteractionController.LONG_PRESS_MS)
+            return
+        }
         val hit = itemAt(viewport.viewportToContent(at))
         // The eraser is the one tool a grab would fight with, so it is the one that leaves an item
         // alone. Everything else hands it over, which is what makes a held finger pick something up
@@ -1179,6 +1190,7 @@ class InfiniteInteraction(
         if (tryGrabSelection(sel, at)) return
         sel.clear()
         lassoPoints.clear()
+        lassoOrigin = at
         lassoPoints.add(at)
         mode = CanvasPointerMode.LASSO
         onSelectionChanged()
@@ -1186,18 +1198,35 @@ class InfiniteInteraction(
 
     private fun extendLasso(vx: Double, vy: Double) {
         val at = viewport.viewportToContent(Pt(vx, vy))
-        val last = lassoPoints.lastOrNull()
-        // Decimate by on-screen spacing, so a slow drag does not pile up thousands of vertices.
-        if (last == null || last.distanceTo(at) * viewport.zoom >= LASSO_MIN_STEP_PX) lassoPoints.add(at)
+        if (configFor(Tool.LASSO).lassoRectMode) {
+            val rect = Rect.fromPoints(lassoOrigin, at)
+            lassoPoints.clear()
+            lassoPoints.add(Pt(rect.x, rect.y))
+            lassoPoints.add(Pt(rect.x + rect.w, rect.y))
+            lassoPoints.add(Pt(rect.x + rect.w, rect.y + rect.h))
+            lassoPoints.add(Pt(rect.x, rect.y + rect.h))
+            lassoPoints.add(Pt(rect.x, rect.y))
+        } else {
+            val last = lassoPoints.lastOrNull()
+            // Decimate by on-screen spacing, so a slow drag does not pile up thousands of vertices.
+            if (last == null || last.distanceTo(at) * viewport.zoom >= LASSO_MIN_STEP_PX) lassoPoints.add(at)
+        }
         onSelectionChanged()
         requestRender()
     }
 
     private fun endLasso() {
         val sel = selection()
+        val lassoCfg = configFor(Tool.LASSO)
         if (sel != null && lassoPoints.size >= 3) {
             val bounds = Rect.bounding(lassoPoints)
-            sel.select(SelectionMath.lassoMembers(itemsIn(bounds), lassoPoints.toList()))
+            val members = SelectionMath.lassoMembers(itemsIn(bounds), lassoPoints.toList())
+                .let { list -> if (lassoCfg.lassoSelectImages) list else list.filter { it !is ImageItem } }
+            sel.select(members)
+            if (members.isNotEmpty() && lassoCfg.switchToSelectAfterLasso && tool == Tool.LASSO) {
+                tool = Tool.SELECT
+                onToolChanged(tool)
+            }
         }
         lassoPoints.clear()
         onSelectionChanged()

@@ -424,6 +424,58 @@ private fun penGroups(s: PrefsState): List<PrefGroup> {
         ),
         PrefGroup(
             listOf(
+                run {
+                    val label = stringResource(R.string.pref_vivo_pencil_status)
+                    val value = if (com.xnotes.platform.VivoPenStatus.connected) {
+                        buildString {
+                            append(com.xnotes.platform.VivoPenStatus.penName.ifEmpty { "vivo Pencil" })
+                            if (com.xnotes.platform.VivoPenStatus.batteryLevel in 0..100) {
+                                append(" · ${com.xnotes.platform.VivoPenStatus.batteryLevel}%")
+                            }
+                            if (com.xnotes.platform.VivoPenStatus.charging) {
+                                append(" · ${stringResource(R.string.pref_vivo_pencil_charging)}")
+                            }
+                            val ver = com.xnotes.platform.VivoPenStatus.firmwareVersion.ifEmpty {
+                                com.xnotes.platform.VivoPenStatus.softwareVersion
+                            }
+                            if (ver.isNotEmpty()) append(" · $ver")
+                        }
+                    } else {
+                        stringResource(R.string.pref_vivo_pencil_disconnected)
+                    }
+                    PrefItem(label, value) {
+                        PrefRow {
+                            PrefLabel(label, value, modifier = Modifier.weight(1f))
+                        }
+                    }
+                },
+                choiceItem(
+                    stringResource(R.string.pref_vivo_pencil_double_tap),
+                    clicks,
+                    p.stylusDoubleTap,
+                    stringResource(R.string.pref_vivo_pencil_double_tap_desc),
+                ) {
+                    s.update(p.copy(stylusDoubleTap = it))
+                },
+                switchItem(
+                    stringResource(R.string.pref_vivo_writing_vibrate),
+                    p.vivoWritingVibrate,
+                    stringResource(R.string.pref_vivo_writing_vibrate_desc),
+                ) {
+                    s.update(p.copy(vivoWritingVibrate = it))
+                },
+                switchItem(
+                    stringResource(R.string.pref_vivo_stroke_prediction),
+                    p.vivoStrokePrediction,
+                    stringResource(R.string.pref_vivo_stroke_prediction_desc),
+                ) {
+                    s.update(p.copy(vivoStrokePrediction = it))
+                },
+            ),
+            caption = stringResource(R.string.pref_vivo_pencil_section),
+        ),
+        PrefGroup(
+            listOf(
                 choiceItem(stringResource(R.string.pref_stylus_double_tap), clicks, p.stylusDoubleTap, stringResource(R.string.pref_double_tap_desc)) {
                     s.update(p.copy(stylusDoubleTap = it))
                 },

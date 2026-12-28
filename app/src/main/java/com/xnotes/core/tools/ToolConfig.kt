@@ -119,6 +119,16 @@ data class ToolConfig(
     val opacityEnabled: Boolean = false,
     /** Ink opacity in [OPACITY_MIN, 1]. Only used when [opacityEnabled]. */
     val opacity: Double = 0.5,
+    /** Lasso: rectangular marquee instead of freehand loop. Only used by [Tool.LASSO]. */
+    val lassoRectMode: Boolean = false,
+    /** Lasso: screenshot capture mode merged into the lasso tool. Only used by [Tool.LASSO]. */
+    val lassoScreenshotMode: Boolean = false,
+    /** Lasso: switch to [Tool.SELECT] automatically after a selection is captured. Only used by [Tool.LASSO]. */
+    val switchToSelectAfterLasso: Boolean = false,
+    /** Lasso: include [com.xnotes.core.model.ImageItem]s in lasso selections. Only used by [Tool.LASSO]. */
+    val lassoSelectImages: Boolean = true,
+    /** Select: automatically switch to [Tool.SELECT] and select the image after pasting an image. Only used by [Tool.SELECT]. */
+    val autoSelectAfterPasteImage: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MARKUP_INTENSITY = 0.9

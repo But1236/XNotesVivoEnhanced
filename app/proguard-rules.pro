@@ -26,3 +26,8 @@
 # --- PDFium JNI ---------------------------------------------------------------------------------
 # pdf_jni.cpp reads CancelToken.isCancelled by name while a render runs.
 -keepclassmembers class com.xnotes.platform.CancelToken { boolean isCancelled; }
+
+# --- vivo PenEngine SDK (vivo:penengine-simplify:1.0.0.7) ---------------------------------------
+-keep class com.vivo.trackpredictor.** { *; }
+-keep class com.vivo.bluetoothpen.** { *; }
+-keep class com.vivo.penengine.impl.** { *; }

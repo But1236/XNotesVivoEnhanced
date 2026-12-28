@@ -451,6 +451,11 @@ data class Settings(
             .put("erase_markups", c.eraseMarkups)
             .put("scribble_erase", c.scribbleErase)
             .put("switch_back_after_select", c.switchBackAfterSelect)
+            .put("lasso_rect_mode", c.lassoRectMode)
+            .put("lasso_screenshot_mode", c.lassoScreenshotMode)
+            .put("switch_to_select_after_lasso", c.switchToSelectAfterLasso)
+            .put("lasso_select_images", c.lassoSelectImages)
+            .put("auto_select_after_paste_image", c.autoSelectAfterPasteImage)
             .put("straight_line", c.straightLine)
             .put("scale", c.scale)
             .put("highlighter_alpha", c.highlighterAlpha)
@@ -489,6 +494,11 @@ data class Settings(
                 eraseMarkups = o.optBoolean("erase_markups", d.eraseMarkups),
                 scribbleErase = o.optBoolean("scribble_erase", d.scribbleErase),
                 switchBackAfterSelect = o.optBoolean("switch_back_after_select", d.switchBackAfterSelect),
+                lassoRectMode = o.optBoolean("lasso_rect_mode", d.lassoRectMode),
+                lassoScreenshotMode = o.optBoolean("lasso_screenshot_mode", d.lassoScreenshotMode),
+                switchToSelectAfterLasso = o.optBoolean("switch_to_select_after_lasso", d.switchToSelectAfterLasso),
+                lassoSelectImages = o.optBoolean("lasso_select_images", d.lassoSelectImages),
+                autoSelectAfterPasteImage = o.optBoolean("auto_select_after_paste_image", d.autoSelectAfterPasteImage),
                 straightLine = o.optBoolean("straight_line", d.straightLine),
                 scale = o.optBoolean("scale", d.scale),
                 highlighterAlpha = o.optDouble("highlighter_alpha", d.highlighterAlpha),

@@ -1583,4 +1583,20 @@
     <string name="pref_wifi_only_desc">Waits while on mobile data or another metered network.</string>
     <string name="pref_status">Status</string>
     <string name="pref_sync_page">Sync page</string>
+    <string name="lasso_mode_freehand">Freehand</string>
+    <string name="lasso_mode_rect">Rectangle</string>
+    <string name="lasso_screenshot_mode">Screenshot lasso</string>
+    <string name="lasso_switch_to_select">Switch to Select after</string>
+    <string name="lasso_select_images">Select images</string>
+    <string name="caption_auto_select_after_paste">Auto-select after pasting image</string>
+    <string name="pref_vivo_pencil_section">vivo Pencil 2 (Standard)</string>
+    <string name="pref_vivo_pencil_status">Stylus status</string>
+    <string name="pref_vivo_pencil_charging">Charging</string>
+    <string name="pref_vivo_pencil_disconnected">Not connected</string>
+    <string name="pref_vivo_pencil_double_tap">Double tap</string>
+    <string name="pref_vivo_pencil_double_tap_desc">Synced with stylus double-tap action.</string>
+    <string name="pref_vivo_writing_vibrate">Writing vibration</string>
+    <string name="pref_vivo_writing_vibrate_desc">Hardware haptic feedback while writing with vivo Pencil 2/3.</string>
+    <string name="pref_vivo_stroke_prediction">Low-latency stroke prediction</string>
+    <string name="pref_vivo_stroke_prediction_desc">Uses vivo PenEngine to predict the nib tip while writing.</string>
 </resources>

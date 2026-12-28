@@ -165,8 +165,8 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.UNDO, ToolbarItem.REDO,
         )
 
-        /** Everything the paged bar can hold: the whole enum. Page, zoom and view settings live behind the gear on both bars. */
-        val NOTE_ITEMS: Set<ToolbarItem> = ToolbarItem.entries.toSet()
+        /** Everything the paged bar can hold (Screenshot is merged into Lasso as a mode toggle). */
+        val NOTE_ITEMS: Set<ToolbarItem> = ToolbarItem.entries.filter { it != ToolbarItem.SCREENSHOT }.toSet()
 
         /** The note bar as it ships; the gear after it is always on the bar, not part of the layout. */
         val DEFAULT: ToolbarLayout = of(
@@ -176,7 +176,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
                 ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
-            listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE, ToolbarItem.SCREENSHOT),
+            listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE),
             listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.MARKUP),
             listOf(ToolbarItem.IMAGE),
             listOf(ToolbarItem.COLORS),

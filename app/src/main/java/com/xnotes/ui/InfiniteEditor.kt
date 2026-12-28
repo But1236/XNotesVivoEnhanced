@@ -637,9 +637,10 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     override fun pasteClipboardImageAt(content: Pt) {
+        val autoSelect = toolConfig(Tool.SELECT).autoSelectAfterPasteImage
         kotlin.concurrent.thread(name = "xnotes-clip-read", isDaemon = true) {
             val bytes = com.xnotes.platform.SystemClipboard.imageBytes(appContext) ?: return@thread
-            mainHandler.post { insertImage(bytes, content) }
+            mainHandler.post { insertImage(bytes, content, selectAfter = autoSelect) }
         }
     }
 
@@ -1709,7 +1710,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
      * written to a file and the item keeps only that path, so a canvas full of photographs never
      * holds their pixels: each is decoded when drawn, at the size the screen can show.
      */
-    fun insertImage(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt? = null): Boolean {
+    fun insertImage(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt? = null, selectAfter: Boolean = false): Boolean {
         val dir = imageDir ?: return false
         val file = runCatching {
             java.io.File.createTempFile("img", null, dir).apply { writeBytes(bytes) }
@@ -1731,7 +1732,13 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         val h = ih * scale
         val centre = atContent ?: viewport.centerContent
         val rect = Rect(centre.x - w / 2.0, centre.y - h / 2.0, w, h)
-        commitItem(ImageItem(ImageData(file, size.width, size.height), rect, orientation = turn))
+        val item = ImageItem(ImageData(file, size.width, size.height), rect, orientation = turn)
+        commitItem(item)
+        if (selectAfter) {
+            selection.select(listOf(item))
+            armTool(Tool.SELECT)
+            publishOverlay()
+        }
         return true
     }
 

@@ -188,6 +188,11 @@ class EditorActivity : ComponentActivity() {
             compose()
         }
         val content = findViewById<View>(android.R.id.content)
+        content.setOnDragListener { host, event -> handleSuperDrag(host, event) }
+        vivoPenBridge = com.xnotes.platform.VivoPenBridge(
+            activity = this,
+            onGesture = { gestureType -> editor?.active?.onVivoStylusGesture(gestureType) == true },
+        ).also { it.attach() }
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (launched) content.viewTreeObserver.removeOnPreDrawListener(this)
@@ -264,6 +269,78 @@ class EditorActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Handle Android Drag-and-Drop / vivo 超级拖拽 (Super Drag) & 原子岛 image drops. */
+    private fun handleSuperDrag(host: View, event: android.view.DragEvent): Boolean {
+        when (event.action) {
+            android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                val desc = event.clipDescription ?: return false
+                return (0 until desc.mimeTypeCount).any { i ->
+                    val mime = desc.getMimeType(i)
+                    mime.startsWith("image/") || mime == "text/uri-list" || mime == "*/*"
+                }
+            }
+            android.view.DragEvent.ACTION_DRAG_ENTERED,
+            android.view.DragEvent.ACTION_DRAG_LOCATION,
+            android.view.DragEvent.ACTION_DRAG_EXITED,
+            android.view.DragEvent.ACTION_DRAG_ENDED -> return true
+            android.view.DragEvent.ACTION_DROP -> {
+                val active = editor?.active ?: return false
+                val clip = event.clipData ?: return false
+                val perm = requestDragAndDropPermissions(event)
+                // Capture drop location relative to the active canvas view on the main thread.
+                val hostLoc = IntArray(2).also { host.getLocationInWindow(it) }
+                val dropWinX = hostLoc[0] + event.x
+                val dropWinY = hostLoc[1] + event.y
+                val isCanvas = active.canvasOpen
+                val targetView: View = if (isCanvas) active.infinite.view else active.view
+                val targetLoc = IntArray(2).also { targetView.getLocationInWindow(it) }
+                val localX = (dropWinX - targetLoc[0]).toDouble()
+                val localY = (dropWinY - targetLoc[1]).toDouble()
+                val autoSelect = if (isCanvas) {
+                    active.infinite.toolConfig(com.xnotes.core.tools.Tool.SELECT).autoSelectAfterPasteImage
+                } else {
+                    active.controller.configFor(com.xnotes.core.tools.Tool.SELECT).autoSelectAfterPasteImage
+                }
+                val items = (0 until clip.itemCount).map { clip.getItemAt(it) }
+                lifecycleScope.launch {
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            var found: ByteArray? = null
+                            for (item in items) {
+                                val uri = item.uri
+                                if (uri != null) {
+                                    val stream = runCatching { contentResolver.openInputStream(uri) }.getOrNull()
+                                    if (stream != null) {
+                                        found = runCatching { stream.use { it.readBytes() } }.getOrNull()
+                                        if (found != null && found.isNotEmpty()) break
+                                    }
+                                }
+                                val txt = item.text?.toString()
+                                if (txt != null && txt.contains("<svg", ignoreCase = true)) {
+                                    found = txt.toByteArray(Charsets.UTF_8)
+                                    break
+                                }
+                            }
+                            found
+                        } finally {
+                            perm?.release()
+                        }
+                    } ?: return@launch
+                    val pt = com.xnotes.core.geometry.Pt(localX, localY)
+                    if (isCanvas) {
+                        val contentPt = active.infinite.viewport.viewportToContent(pt)
+                        active.infinite.insertImage(bytes, contentPt, selectAfter = autoSelect)
+                    } else {
+                        val contentPt = active.state.viewportToContent(pt)
+                        active.insertImageAt(bytes, contentPt, selectAfter = autoSelect)
+                    }
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
+
     private val eyedropperTouch by lazy { com.xnotes.ui.EyedropperTouch(window) }
     private val superTouch: (MotionEvent) -> Boolean = { super.dispatchTouchEvent(it) }
 
@@ -272,6 +349,19 @@ class EditorActivity : ComponentActivity() {
     // so the view tree never opens a touch target and the whole stroke is dropped. Rewrite them
     // here, the last point they are intact, and dispatch normally. A no-op on every other device.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        vivoPenBridge?.onTouchEvent(ev, editor?.active?.preferences?.vivoWritingVibrate != false)
+        editor?.active?.controller?.let { ctrl ->
+            if (ctrl.predictStrokeTip == null && vivoPenBridge != null) {
+                ctrl.predictStrokeTip = { e ->
+                    if (editor?.active?.preferences?.vivoStrokePrediction == true) {
+                        // extendDraw's MotionEvent is already in CanvasView's local coordinate space.
+                        vivoPenBridge?.predictPoint(e)?.let { p ->
+                            com.xnotes.core.geometry.Pt(p.x.toDouble(), p.y.toDouble())
+                        }
+                    } else null
+                }
+            }
+        }
         StylusButtonLatch.clicks.onTouch(ev) // a side-button press with the pen tip down is a hold, never a click
         val standard = standardPenAction(ev.actionMasked)
         if (standard < 0 || ev.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS) {
@@ -322,7 +412,11 @@ class EditorActivity : ComponentActivity() {
         editor?.persist()
     }
 
+    private var vivoPenBridge: com.xnotes.platform.VivoPenBridge? = null
+
     override fun onDestroy() {
+        vivoPenBridge?.detach()
+        vivoPenBridge = null
         editor?.retire() // the next activity waits for the saves this one began on pause
         super.onDestroy()
     }

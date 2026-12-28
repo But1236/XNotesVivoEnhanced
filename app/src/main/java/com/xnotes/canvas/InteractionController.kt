@@ -425,6 +425,7 @@ class InteractionController(
     // SELECTION
     private val selection = mutableListOf<Selected>()
     private val lassoPoints = mutableListOf<Pt>()
+    private var lassoOrigin = Pt.ZERO
     private var bandRect: Rect? = null
     private var moveOrigin = Pt.ZERO
     private var moveOffset = Pt.ZERO
@@ -898,7 +899,8 @@ class InteractionController(
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff &&
                 fingerHitsSelection(content) -> Tool.SELECT
             // Likewise a frozen capture: a finger on a handle or inside it adjusts it.
-            toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool == Tool.SCREENSHOT &&
+            toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws &&
+                (tool == Tool.SCREENSHOT || (tool == Tool.LASSO && configFor(Tool.LASSO).lassoScreenshotMode)) &&
                 fingerHitsCapture(content) -> Tool.SCREENSHOT
             // A finger otherwise pans instead of drawing/selecting/shaping/erasing (text stays usable by finger).
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff -> Tool.PAN
@@ -1028,7 +1030,7 @@ class InteractionController(
                 beginErase(vx, vy)
             }
             effectiveTool == Tool.SELECT -> beginSelect(content)
-            effectiveTool == Tool.LASSO -> beginLasso(content)
+            effectiveTool == Tool.LASSO -> if (configFor(Tool.LASSO).lassoScreenshotMode) beginScreenshotGesture(content) else beginLasso(content)
             effectiveTool == Tool.SCREENSHOT -> beginScreenshotGesture(content)
             effectiveTool == Tool.SHAPE && selected -> dismissFirst(content)
             effectiveTool == Tool.SHAPE && shapeConfig.placesCorners -> beginPolygonTap(content)
@@ -1421,6 +1423,12 @@ class InteractionController(
         requestRender()
     }
 
+    /** Optional OEM low-latency stroke tip predictor (e.g. vivo PenEngine). Takes a stylus MotionEvent
+     *  and returns a predicted tip point in view coordinates, or null if unavailable. */
+    var predictStrokeTip: ((MotionEvent) -> Pt?)? = null
+    private var predictedTipFrom: Pt? = null
+    private var predictedTipTo: Pt? = null
+
     private fun extendDraw(e: MotionEvent) {
         val idx = e.findPointerIndex(drawingPointerId)
         if (idx < 0) return
@@ -1433,10 +1441,26 @@ class InteractionController(
                 force = false,
             )
         }
+        val lastVx = e.getX(idx).toDouble()
+        val lastVy = e.getY(idx).toDouble()
         addStrokePoint(
-            e.getX(idx).toDouble(), e.getY(idx).toDouble(),
+            lastVx, lastVy,
             if (drawingIsStylus) e.getPressure(idx).toDouble() else 1.0, e.eventTime, force = false,
         )
+        val stroke = liveStroke
+        if (drawingIsStylus && stroke != null && !stroke.straight && !snapEngaged && steadier == null) {
+            val predVp = predictStrokeTip?.invoke(e)
+            if (predVp != null) {
+                predictedTipFrom = state.viewportToContent(Pt(lastVx, lastVy))
+                predictedTipTo = state.viewportToContent(predVp)
+            } else {
+                predictedTipFrom = null
+                predictedTipTo = null
+            }
+        } else {
+            predictedTipFrom = null
+            predictedTipTo = null
+        }
         frontInk?.wet(liveStroke, strokePageIndex)
         requestRender()
     }
@@ -1608,6 +1632,8 @@ class InteractionController(
         // Drop the dwell timer before the final sample so the lift can't re-arm or fire a snap.
         cancelDwell()
         dwellEligible = false
+        predictedTipFrom = null
+        predictedTipTo = null
         val idx = e.findPointerIndex(drawingPointerId).coerceAtLeast(0)
         addStrokePoint(
             e.getX(idx).toDouble(), e.getY(idx).toDouble(),
@@ -2207,25 +2233,45 @@ class InteractionController(
         }
         clearSelection()
         lassoPoints.clear()
+        lassoOrigin = content
         lassoPoints.add(content)
         mode = PointerMode.LASSO_DRAW
     }
 
     private fun extendLasso(content: Pt) {
-        lassoPoints.add(content)
+        if (configFor(Tool.LASSO).lassoRectMode) {
+            val rect = Rect.fromPoints(lassoOrigin, content)
+            lassoPoints.clear()
+            lassoPoints.add(Pt(rect.x, rect.y))
+            lassoPoints.add(Pt(rect.x + rect.w, rect.y))
+            lassoPoints.add(Pt(rect.x + rect.w, rect.y + rect.h))
+            lassoPoints.add(Pt(rect.x, rect.y + rect.h))
+        } else {
+            lassoPoints.add(content)
+        }
         requestRender()
     }
 
     private fun endLasso() {
+        val lassoCfg = configFor(Tool.LASSO)
+        var switchedToSelect = false
         if (lassoPoints.size >= 3) {
             val drawable = state.drawablePageRange()
             val members = SelectionMath.lassoMembers(state.document.pages, state.pageRects, lassoPoints) { i, p ->
                 state.toPageSpace(i, p)
             }.filter { it.pageIndex in drawable } // hidden paginated neighbours don't select
+                .let { list -> if (lassoCfg.lassoSelectImages) list else list.filter { it.item !is ImageItem } }
             if (members.isEmpty()) {
                 clearSelection()
             } else {
                 setSelection(members)
+                if (lassoCfg.switchToSelectAfterLasso && tool == Tool.LASSO) {
+                    toolBeforeSelect = tool
+                    previousTool = tool
+                    tool = Tool.SELECT
+                    onToolChanged(tool)
+                    switchedToSelect = true
+                }
             }
         } else {
             clearSelection()
@@ -2233,6 +2279,7 @@ class InteractionController(
         lassoPoints.clear()
         mode = PointerMode.IDLE
         refreshSelectionMenu()
+        if (switchedToSelect) onContentChanged()
         requestRender()
     }
 
@@ -3793,9 +3840,22 @@ class InteractionController(
     private fun armLongPress(viewport: Pt, content: Pt, isFinger: Boolean, free: Boolean) {
         cancelLongPress()
         // Long press (grab an item, select PDF text, or the paste menu on empty space) is a finger
-        // gesture. A stylus or mouse only has it when free, under the PAN tool, where it mirrors the
-        // finger; otherwise it draws, so resting it never grabs or pops a menu.
-        if (!isFinger && !free) return
+        // gesture. A stylus or mouse also gets the context menu in Lasso mode (unless screenshot
+        // mode is active), or when free under the PAN tool.
+        val stylusLassoMenu = !isFinger && !free && !readOnly &&
+            tool == Tool.LASSO && !configFor(Tool.LASSO).lassoScreenshotMode
+        if (!isFinger && !free && !stylusLassoMenu) return
+        if (stylusLassoMenu) {
+            longPressStart = viewport
+            longPressContent = content
+            longPressLocked = null
+            longPressCandidate = null
+            longPressTextPage = -1
+            val r = Runnable { triggerLongPress() }
+            longPressRunnable = r
+            handler.postDelayed(r, LONG_PRESS_MS)
+            return
+        }
         val grabEligible = !readOnly && (tool.isStroke || tool == Tool.PAN || tool == Tool.SELECT ||
             tool == Tool.LASSO || tool == Tool.SHAPE || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.TAPE)
         val pageIndex = state.pageIndexAtContent(content)
@@ -4868,6 +4928,8 @@ class InteractionController(
         cancelLongPress()
         cancelDwell()
         dwellEligible = false
+        predictedTipFrom = null
+        predictedTipTo = null
         snappedSelectionPendingMenu = false
         strokeDismissedSelection = false
         panMayCommitText = false
@@ -4998,6 +5060,19 @@ class InteractionController(
                 }
             }
 
+            // Predicted nib tip segment (vivo PenEngine low-latency prediction; never stored in the model).
+            val pFrom = predictedTipFrom
+            val pTo = predictedTipTo
+            val activeStroke = liveStroke
+            if (mode == PointerMode.DRAW && activeStroke != null && pFrom != null && pTo != null) {
+                val c = activeStroke.config.rgba
+                val pen = Pen(
+                    color = c,
+                    width = activeStroke.config.baseWidth,
+                )
+                r.strokePolyline(listOf(pFrom, pTo), pen)
+            }
+
             // Screenshot capture region: the live drag rect, kept frozen until "copy as image" is used.
             screenshotRect?.let { shot ->
                 r.strokeRect(shot, chromePen(1.6))
@@ -5021,7 +5096,11 @@ class InteractionController(
                 mode == PointerMode.BAND -> bandRect?.let { r.strokeRect(it, accent) }
                 mode == PointerMode.TEXT_DRAG -> textDragRect?.let { r.strokePolygon(boxFrame(it), boxFramePen()) }
                 mode == PointerMode.LASSO_DRAW && lassoPoints.size >= 2 ->
-                    r.strokePolyline(lassoPoints, chromePen(1.3))
+                    if (configFor(Tool.LASSO).lassoRectMode && lassoPoints.size == 4) {
+                        r.strokeRect(Rect.bounding(lassoPoints), chromePen(1.3))
+                    } else {
+                        r.strokePolyline(lassoPoints, chromePen(1.3))
+                    }
                 selection.isNotEmpty() ->
                     selectionChromeBox()?.let { obb ->
                         val corners = obb.corners().map { Pt(it.x + moveOffset.x, it.y + moveOffset.y) }

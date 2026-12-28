@@ -136,6 +136,7 @@ dependencies {
     implementation(libs.latex.parser)
     implementation(libs.latex.renderer)
     implementation(libs.bundles.commonmark)
+    implementation("vivo:penengine-simplify:1.0.0.12")
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

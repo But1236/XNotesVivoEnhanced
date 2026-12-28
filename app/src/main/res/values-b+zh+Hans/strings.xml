@@ -1047,4 +1047,20 @@
     <string name="pref_wifi_only_desc">使用移动数据或其他按流量计费的网络时等待。</string>
     <string name="pref_status">状态</string>
     <string name="pref_sync_page">同步页面</string>
+    <string name="lasso_mode_freehand">自由选</string>
+    <string name="lasso_mode_rect">矩形选</string>
+    <string name="lasso_screenshot_mode">截图套索</string>
+    <string name="lasso_switch_to_select">用后切到选择</string>
+    <string name="lasso_select_images">选择图片</string>
+    <string name="caption_auto_select_after_paste">粘完图片后自动使用</string>
+    <string name="pref_vivo_pencil_section">vivo Pencil 2（标准版）</string>
+    <string name="pref_vivo_pencil_status">手写笔状态</string>
+    <string name="pref_vivo_pencil_charging">充电中</string>
+    <string name="pref_vivo_pencil_disconnected">未连接</string>
+    <string name="pref_vivo_pencil_double_tap">双击</string>
+    <string name="pref_vivo_pencil_double_tap_desc">与手写笔双击手势同步生效。</string>
+    <string name="pref_vivo_writing_vibrate">书写振动</string>
+    <string name="pref_vivo_writing_vibrate_desc">使用 vivo Pencil 2/3 书写时启用硬件振动反馈。</string>
+    <string name="pref_vivo_stroke_prediction">低延迟笔迹预测</string>
+    <string name="pref_vivo_stroke_prediction_desc">使用 vivo PenEngine 实时预测笔尖轨迹。</string>
 </resources>

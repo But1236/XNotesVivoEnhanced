@@ -2305,9 +2305,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Insert the clipboard's image at [at] (the current page when null), read off the main thread. */
     private fun pasteClipboardImage(at: com.xnotes.core.geometry.Pt?) {
+        val autoSelect = controller.configFor(Tool.SELECT).autoSelectAfterPasteImage
         autosaveScope.launch {
             val bytes = withContext(Dispatchers.IO) { com.xnotes.platform.SystemClipboard.imageBytes(appContext) }
-            if (bytes != null) insertImageAt(bytes, at) else message = appContext.getString(R.string.err_clipboard_no_image)
+            if (bytes != null) insertImageAt(bytes, at, selectAfter = autoSelect)
+            else message = appContext.getString(R.string.err_clipboard_no_image)
         }
     }
 
@@ -2717,7 +2719,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun insertImage(bytes: ByteArray) = insertImageAt(bytes, null)
 
     /** Insert an image, centred on [atContent] (or on the current page when null). */
-    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) {
+    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?, selectAfter: Boolean = false) {
         val file = runCatching {
             java.io.File.createTempFile("img", null, imageDir).apply { writeBytes(bytes) }
         }.getOrNull()
@@ -2756,6 +2758,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         history.push(AddItem(page, item))
         state.document.dirty = true
         refreshContent()
+        if (selectAfter) {
+            selectTool(Tool.SELECT)
+            controller.selectPlaced(index, listOf(item))
+        }
         view.requestRender()
     }
 
@@ -10673,6 +10679,19 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  controller's held latch, and the vendor double-tap/click keycodes to their gesture handlers;
      *  a held key that can also be clicked goes to both. Returns true when consumed, so the host
      *  swallows the key. */
+    /** Handle gestures delivered by vivo's PenEngine SDK (VivoStylusGestureManagerImpl). */
+    fun onVivoStylusGesture(gestureType: Int): Boolean {
+        val action = when (gestureType) {
+            2 -> preferences.stylusDoubleTap // 双击主键 / 双击笔身
+            3 -> preferences.stylusButtonTap // 单击主键
+            4 -> preferences.stylusButton2Tap // 单击副键
+            else -> return false
+        }
+        if (action == "none") return false
+        dispatchTapGesture(action)
+        return true
+    }
+
     fun onStylusButtonKey(e: android.view.KeyEvent): Boolean {
         if (e.keyCode == penDoubleTapKeycode) return onPenDoubleTapKey(e)
         if (e.keyCode in penButtonTapKeycodes) return onPenButtonTapKey(e)

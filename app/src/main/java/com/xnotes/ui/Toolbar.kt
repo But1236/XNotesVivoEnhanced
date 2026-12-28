@@ -165,7 +165,7 @@ private fun ToolbarItemView(
     onTakePhoto: () -> Unit,
 ) {
     when (item) {
-        ToolbarItem.HOME -> ToolbarIcon(XnotesIcons.prev, stringResource(R.string.toolbar_home)) { onOpenBackstage() }
+        ToolbarItem.HOME -> HomeWithBatteryRing(onOpenBackstage)
         ToolbarItem.SIDEBAR ->
             ToolbarIcon(XnotesIcons.sidebar, stringResource(R.string.side_panel), active = editor.sidebarVisible, shortcut = Keys.SIDEBAR) { editor.toggleSidebar() }
 
@@ -208,6 +208,57 @@ private fun ToolbarItemView(
     }
 }
 
+/** The toolbar Home/Back icon wrapped in a circular stylus battery ring when a vivo Pencil is connected. */
+@Composable
+internal fun HomeWithBatteryRing(onOpenBackstage: () -> Unit) {
+    val palette = LocalPalette.current
+    val connected = com.xnotes.platform.VivoPenStatus.connected
+    val level = com.xnotes.platform.VivoPenStatus.batteryLevel
+    val charging = com.xnotes.platform.VivoPenStatus.charging
+    val showRing = connected && level in 0..100
+    val arcColor = when {
+        charging -> androidx.compose.ui.graphics.Color(0xFF34C759)
+        level <= 20 -> androidx.compose.ui.graphics.Color(0xFFFF3B30)
+        else -> palette.accent.toComposeColor()
+    }
+    val trackColor = palette.text.toComposeColor().copy(alpha = 0.20f)
+    Box(contentAlignment = Alignment.Center) {
+        ToolbarIcon(XnotesIcons.prev, stringResource(R.string.toolbar_home)) { onOpenBackstage() }
+        if (showRing) {
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.size(26.dp),
+            ) {
+                val strokeWidth = 3.2.dp.toPx()
+                val inset = strokeWidth / 2f
+                val arcSize = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
+                val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = stroke,
+                )
+                drawArc(
+                    color = arcColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * (level / 100f),
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = stroke,
+                )
+            }
+        }
+    }
+}
+
 /** A stroke/edit tool button: arms the tool, and re-clicking an armed config tool opens its popup. */
 @Composable
 private fun ToolButton(
@@ -219,7 +270,7 @@ private fun ToolButton(
 ) {
     if (icon == null) return
     val armed = editor.tool == tool
-    val configurable = tool.isStroke || tool == Tool.SHAPE || tool == Tool.ERASER || tool == Tool.SELECT || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.MARKUP || tool == Tool.TAPE || tool == Tool.INSERT_SPACE
+    val configurable = tool.isStroke || tool == Tool.SHAPE || tool == Tool.ERASER || tool == Tool.SELECT || tool == Tool.LASSO || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.MARKUP || tool == Tool.TAPE || tool == Tool.INSERT_SPACE
     Box {
         ToolbarIcon(
             icon,
@@ -240,6 +291,7 @@ private fun ToolButton(
                 tool == Tool.SHAPE -> ShapeConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.ERASER -> EraserConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.SELECT -> SelectConfigPopup(editor) { setConfigForTool(null) }
+                tool == Tool.LASSO -> LassoConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.TEXT -> TextToolConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.TEXT_BOX -> TextBoxConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.MARKUP -> MarkupToolPopup(editor) { setConfigForTool(null) }
