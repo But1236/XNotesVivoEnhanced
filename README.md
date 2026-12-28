@@ -30,7 +30,51 @@
 
 ---
 
-## Features
+<h2 align="center">XNotesVivoEnhanced（xnotes · vivo 加强版）</h2>
+
+<p align="center">
+  基于开源项目 <a href="https://github.com/shardulvs/xnotes-android">shardulvs/xnotes-android</a> 修改，专为 <strong>vivo Pad 5e + vivo Pencil 2（标准版）+ OriginOS 6</strong> 优化增强。应用名仍保持 <code>xnotes</code>，当前版本 <strong>v0.9.15</strong>。
+</p>
+
+<p align="center">
+  <a href="https://github.com/But1236/XNotesVivoEnhanced"><img src="https://img.shields.io/badge/version-0.9.15-blue?style=flat-square" alt="Version 0.9.15" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+  <a href="https://github.com/But1236/XNotesVivoEnhanced/issues/new"><img src="https://img.shields.io/badge/feedback-Issues-green?style=flat-square" alt="Feedback" /></a>
+</p>
+
+---
+
+## 相比原版（shardulvs/xnotes-android）的增强与区别
+
+### 1. 套索与截图体验合并增强
+- **截图合并到套索**：移除默认工具栏上独立的截图按钮，把 **截图套索** 做成开关合入套索配置菜单。
+- **自由选 / 矩形选切换**：再次点击已选中的套索图标弹出菜单，顶部可一键切换 **自由选** 或 **矩形选**（笔记页与无限画布均支持）。
+- **用后切到选择**：新增开关，开启后框选到内容自动切换到“选择”工具并保留选区，方便直接拖拽/缩放。
+- **选择图片开关**：新增开关，默认开启；关闭后套索会忽略图片，只选墨迹与形状等元素。
+- **套索下用笔长按菜单**：在使用套索工具时（非截图套索模式），用笔长按也可直接调出 **粘贴到此处 / 粘贴图片 / 插入图片…** 菜单。
+
+### 2. 选择工具增强
+- **粘完图片后自动使用**：在选择工具配置菜单中新增开关，开启后粘贴图片完成会自动切到“选择”工具并选中刚贴入的图片。
+
+### 3. vivo 超级拖拽 / 原子岛图片拖入
+- 支持从 **vivo 超级拖拽 / 原子岛** 直接拖拽图片（含跨应用 `content://` URI 与内联 SVG）到笔记页或无限画布中，按松手位置换算坐标插入，并联动 **粘完图片后自动使用** 开关。
+
+### 4. vivo Pencil 2（标准版）深度适配（接入官方 PenEngine SDK `1.0.0.12`）
+- **双击笔身自定义**：直连 vivo 系统 `BluetoothPenService`，双击笔身直接生效并带原生震动反馈，可在 **设置 → 手写笔 → vivo Pencil 2（标准版）** 中自定义动作。
+- **书写振动反馈**：接入 `VivoStylusManagerImpl.enableWritingVibrate`，提供独立开关（默认开启，跟随系统振动强度）。
+- **实时低延迟笔迹预测**：接入 `VivoAlgorithmManagerImpl.computeEstimatePoint`，提供独立开关（默认开启），书写期间实时绘制预测笔尖段，不污染最终保存的笔迹。
+- **实时状态与电量环**：
+  - 在工具栏左上角 **返回主页（`<`）图标外圈** 绘制紧凑圆环实时显示手写笔电量（正常主题色、充电中绿色、≤20% 红色）；
+  - 在 **设置 → 手写笔 → vivo Pencil 2（标准版）** 顶部实时显示手写笔型号、电量、充电状态及版本号。
+- *说明*：受限于 OriginOS 6 系统白名单机制，vivo Pencil 2 笔身上下滑不会回调给第三方 App，因此本版本未包含笔身上下滑功能。
+
+### 5. 反馈与仓库指向
+- 应用内“关于”页面的仓库地址、反馈/提建议（Issue）与许可证链接均已指向本仓库：[But1236/XNotesVivoEnhanced](https://github.com/But1236/XNotesVivoEnhanced)。
+
+---
+
+## 原版说明（Upstream Features）
 
 - **Ink that feels like a pen**: pressure-sensitive and low latency, with pens and highlighters.
 - **Neon glow**: make any pen glow.
@@ -89,18 +133,14 @@ You set all of these in Preferences, under Input.
 
 | Channel | |
 |---|---|
-| [GitHub Releases](https://github.com/shardulvs/xnotes-android/releases/latest) | Signed APK |
-| [F-Droid](https://f-droid.org/en/packages/com.xnotes) | Built reproducibly from source |
-| [Google Play](https://play.google.com/store/apps/details?id=com.xnotes) | Automatic updates |
-
-GitHub and F-Droid ship the same signed APK, so you can switch between them without reinstalling.
+| [GitHub Releases](https://github.com/But1236/XNotesVivoEnhanced/releases/latest) | Signed APK |
 
 ## Build from source
 
 Needs JDK 17, NDK 27.0.12077973 and CMake 3.22.1.
 
 ```bash
-git clone https://github.com/shardulvs/xnotes-android.git
-cd xnotes-android
+git clone https://github.com/But1236/XNotesVivoEnhanced.git
+cd XNotesVivoEnhanced
 JAVA_HOME=/path/to/jdk-17 ./gradlew assembleDebug
 ```
