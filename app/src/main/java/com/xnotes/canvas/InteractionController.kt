@@ -460,7 +460,14 @@ class InteractionController(
     private var toolBeforeScreenshot: Tool? = null
     /** Tool armed just before the text tool, to return to once an edit is committed. */
     /** Insert space's gesture, its live room and what it lifts out of the page's cache. */
-    private val insertSpace = InsertSpaceGesture(state, history, { requestRender() }, { configFor(Tool.INSERT_SPACE).colorOverride }) { page, rect -> repairRegion(page, rect) }
+    private val insertSpace = InsertSpaceGesture(
+        state,
+        history,
+        { requestRender() },
+        { configFor(Tool.INSERT_SPACE).colorOverride },
+        keepPageLength = { configFor(Tool.INSERT_SPACE).insertSpaceKeepPageLength },
+        coverMode = { configFor(Tool.INSERT_SPACE).insertSpaceCoverMode },
+    ) { page, rect -> repairRegion(page, rect) }
     /** Whether the live erase is finger-driven (vs the stylus eraser tip / side button): a finger
      *  erase yields to a two-finger pinch, a stylus erase ignores incidental finger/palm contact. */
     private var erasingWithFinger = false
@@ -555,6 +562,7 @@ class InteractionController(
     private val handler by lazy { Handler(Looper.getMainLooper()) } // lazy: see [choreographer]
     private var longPressRunnable: Runnable? = null
     private var longPressStart = Pt.ZERO
+    private var longPressSlop = LONG_PRESS_SLOP
     private var longPressContent = Pt.ZERO
     private var longPressCandidate: Selected? = null
     private var longPressLocked: CanvasItem? = null
@@ -671,7 +679,7 @@ class InteractionController(
         }
         // Remember what to re-arm if the eraser/select/screenshot/text later switches back (the tool it replaced).
         if (t == Tool.ERASER) toolBeforeEraser = tool
-        if (t == Tool.SELECT) toolBeforeSelect = tool
+        if (t == Tool.LASSO) toolBeforeSelect = tool
         if (t == Tool.SCREENSHOT) toolBeforeScreenshot = tool
         if (tool == Tool.INSERT_SPACE) insertSpace.hoverAt(null)
         commitTextEdit()
@@ -893,11 +901,11 @@ class InteractionController(
             // move on the body) instead of inking through it, matching the finger. Off the
             // selection a pen or tape draws and dismisses it (see beginDraw); the Shape tool only dismisses.
             hasSelection && drawingIsStylus && (tool.isStroke || tool == Tool.SHAPE || tool == Tool.TAPE) &&
-                drawingGrabsSelection(content) -> Tool.SELECT
+                drawingGrabsSelection(content) -> Tool.LASSO
             // A finger may grab/resize the ACTIVE selection even when finger-draw is off;
             // off the selection it still pans.
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff &&
-                fingerHitsSelection(content) -> Tool.SELECT
+                fingerHitsSelection(content) -> Tool.LASSO
             // Likewise a frozen capture: a finger on a handle or inside it adjusts it.
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws &&
                 (tool == Tool.SCREENSHOT || (tool == Tool.LASSO && configFor(Tool.LASSO).lassoScreenshotMode)) &&
@@ -1029,8 +1037,9 @@ class InteractionController(
                 erasingWithFinger = toolType == MotionEvent.TOOL_TYPE_FINGER
                 beginErase(vx, vy)
             }
-            effectiveTool == Tool.SELECT -> beginSelect(content)
-            effectiveTool == Tool.LASSO -> if (configFor(Tool.LASSO).lassoScreenshotMode) beginScreenshotGesture(content) else beginLasso(content)
+            effectiveTool == Tool.LASSO -> {
+                if (configFor(Tool.LASSO).lassoScreenshotMode) beginScreenshotGesture(content) else beginLasso(content)
+            }
             effectiveTool == Tool.SCREENSHOT -> beginScreenshotGesture(content)
             effectiveTool == Tool.SHAPE && selected -> dismissFirst(content)
             effectiveTool == Tool.SHAPE && shapeConfig.placesCorners -> beginPolygonTap(content)
@@ -1093,6 +1102,8 @@ class InteractionController(
     }
 
     private fun handlePointerDown(e: MotionEvent) {
+        // A stylus lasso/screenshot gesture (including its long-press menu) ignores an incidental resting palm.
+        if ((mode == PointerMode.LASSO_DRAW || mode == PointerMode.SHOT) && drawingIsStylus) return
         cancelLongPress()
         // A second finger turns a PDF text drag into a pinch; the selection stays, a mark in the making goes.
         if (mode == PointerMode.PDF_TEXT) {
@@ -1281,7 +1292,6 @@ class InteractionController(
             PointerMode.RULER_MOVE -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_TRANSFORM -> { mode = PointerMode.IDLE; requestRender() }
             PointerMode.RULER_ROTATE -> { mode = PointerMode.IDLE; requestRender() }
-            else -> Unit
         }
     }
 
@@ -2004,7 +2014,7 @@ class InteractionController(
      */
     private fun maybeSwitchBackAfterSelect() {
         if (longPressPrevTool != null) return
-        if (tool != Tool.SELECT || !configFor(Tool.SELECT).switchBackAfterSelect) return
+        if (tool != Tool.LASSO || !configFor(Tool.LASSO).switchBackAfterSelect) return
         val back = toolBeforeSelect ?: return
         if (back.isStroke) setTool(back)
     }
@@ -2254,32 +2264,27 @@ class InteractionController(
 
     private fun endLasso() {
         val lassoCfg = configFor(Tool.LASSO)
-        var switchedToSelect = false
-        if (lassoPoints.size >= 3) {
+        val isTap = lassoPoints.size < 3 ||
+            lassoPoints.maxOf { it.distanceTo(lassoOrigin) } * state.zoom <= TAP_SLOP
+        if (isTap) {
+            // Merged Select behavior: a single tap picks the topmost item under the press.
+            val pi = state.pageIndexAtContent(lassoOrigin)
+            val hit = if (pi != null) {
+                SelectionMath.pick(state.document.pages[pi].items, state.toPageSpace(pi, lassoOrigin), pickReach())
+                    ?.takeIf { !it.locked && (lassoCfg.lassoSelectImages || it !is ImageItem) }
+            } else null
+            if (pi != null && hit != null) setSelection(listOf(Selected(pi, hit))) else clearSelection()
+        } else {
             val drawable = state.drawablePageRange()
             val members = SelectionMath.lassoMembers(state.document.pages, state.pageRects, lassoPoints) { i, p ->
                 state.toPageSpace(i, p)
             }.filter { it.pageIndex in drawable } // hidden paginated neighbours don't select
                 .let { list -> if (lassoCfg.lassoSelectImages) list else list.filter { it.item !is ImageItem } }
-            if (members.isEmpty()) {
-                clearSelection()
-            } else {
-                setSelection(members)
-                if (lassoCfg.switchToSelectAfterLasso && tool == Tool.LASSO) {
-                    toolBeforeSelect = tool
-                    previousTool = tool
-                    tool = Tool.SELECT
-                    onToolChanged(tool)
-                    switchedToSelect = true
-                }
-            }
-        } else {
-            clearSelection()
+            if (members.isEmpty()) clearSelection() else setSelection(members)
         }
         lassoPoints.clear()
         mode = PointerMode.IDLE
         refreshSelectionMenu()
-        if (switchedToSelect) onContentChanged()
         requestRender()
     }
 
@@ -3822,7 +3827,7 @@ class InteractionController(
     private fun onDoubleTap(viewport: Pt, toolType: Int, selectedBefore: Set<CanvasItem>) {
         if (readOnly) return
         val fingerPans = toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff
-        if (tool != Tool.SHAPE && tool != Tool.SELECT && !fingerPans) return
+        if (tool != Tool.SHAPE && tool != Tool.LASSO && !fingerPans) return
         // The free polygon's own double tap closes its outline.
         if (tool == Tool.SHAPE && shapeConfig.placesCorners) return
         if (editingText != null || editingLabel != null) return
@@ -3840,23 +3845,25 @@ class InteractionController(
     private fun armLongPress(viewport: Pt, content: Pt, isFinger: Boolean, free: Boolean) {
         cancelLongPress()
         // Long press (grab an item, select PDF text, or the paste menu on empty space) is a finger
-        // gesture. A stylus or mouse also gets the context menu in Lasso mode (unless screenshot
-        // mode is active), or when free under the PAN tool.
-        val stylusLassoMenu = !isFinger && !free && !readOnly &&
-            tool == Tool.LASSO && !configFor(Tool.LASSO).lassoScreenshotMode
+        // gesture. A stylus or mouse also gets the context menu in Lasso mode (whether or not the
+        // screenshot toggle is on), or when free under the PAN tool.
+        val stylusLassoMenu = !isFinger && !free && !readOnly && tool == Tool.LASSO &&
+            (mode == PointerMode.LASSO_DRAW || mode == PointerMode.SHOT)
         if (!isFinger && !free && !stylusLassoMenu) return
         if (stylusLassoMenu) {
             longPressStart = viewport
+            longPressSlop = STYLUS_LONG_PRESS_SLOP
             longPressContent = content
             longPressLocked = null
             longPressCandidate = null
             longPressTextPage = -1
             val r = Runnable { triggerLongPress() }
             longPressRunnable = r
-            handler.postDelayed(r, LONG_PRESS_MS)
+            handler.postDelayed(r, STYLUS_LASSO_LONG_PRESS_MS)
             return
         }
-        val grabEligible = !readOnly && (tool.isStroke || tool == Tool.PAN || tool == Tool.SELECT ||
+        longPressSlop = LONG_PRESS_SLOP
+        val grabEligible = !readOnly && (tool.isStroke || tool == Tool.PAN || tool == Tool.LASSO ||
             tool == Tool.LASSO || tool == Tool.SHAPE || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.TAPE)
         val pageIndex = state.pageIndexAtContent(content)
         val hit = if (pageIndex != null) {
@@ -3888,7 +3895,7 @@ class InteractionController(
     }
 
     private fun maybeCancelLongPress(viewport: Pt) {
-        if (longPressRunnable != null && viewport.distanceTo(longPressStart) > LONG_PRESS_SLOP) cancelLongPress()
+        if (longPressRunnable != null && viewport.distanceTo(longPressStart) > longPressSlop) cancelLongPress()
     }
 
     private fun cancelLongPress() {
@@ -3917,10 +3924,14 @@ class InteractionController(
         dropConnectorDraft()
         bandRect = null
         lassoPoints.clear()
+        if (mode == PointerMode.SHOT) {
+            screenshotRect = null
+            onScreenshotMenu(null)
+        }
         if (candidate != null) {
             // Grab the item: switch to select, select it, and start a move.
             longPressPrevTool = tool
-            tool = Tool.SELECT
+            tool = Tool.LASSO
             onToolChanged(tool)
             setSelection(listOf(candidate))
             beginMove(state.viewportToContent(longPressStart))
@@ -3936,6 +3947,7 @@ class InteractionController(
         } else {
             // Empty space, or a locked item: open the context menu at the press point.
             mode = PointerMode.IDLE
+            if (tool == Tool.LASSO) onHaptic()
             onContextMenu(longPressStart, longPressContent, locked)
         }
         longPressLocked = null
@@ -3956,6 +3968,7 @@ class InteractionController(
         selection.clear()
         selection.addAll(items)
         // A fresh selection starts upright around the items, unless it is a lone shape in its frame.
+        moveOffset = Pt.ZERO
         selObb = selectionBox()
         repairRegions(dirtyRegions(touched))
         onSelectionChanged(selection.isNotEmpty())
@@ -3977,6 +3990,7 @@ class InteractionController(
         }
         onSelectionMenu(null)
         selObb = null
+        moveOffset = Pt.ZERO
         if (selection.isEmpty()) return
         val regions = dirtyRegions(selection) // where the now-unlifted items sit (before clearing)
         selection.clear()
@@ -4080,7 +4094,13 @@ class InteractionController(
             val turn = frame.angle + Math.toRadians(state.rotationDeg.toDouble())
             return Obb(state.fromPageSpace(one.pageIndex, frame.center), frame.halfW, frame.halfH, turn)
         }
-        return selectionBoundsContent()?.let { Obb.fromAabb(it) }
+        return selectionBoundsContent()?.let { raw ->
+            val pad = 10.0 * state.devicePxPerDp / state.zoom
+            val minSide = 68.0 * state.devicePxPerDp / state.zoom
+            val w = maxOf(raw.w + 2 * pad, minSide)
+            val h = maxOf(raw.h + 2 * pad, minSide)
+            Obb.fromAabb(Rect(raw.centerX - w / 2.0, raw.centerY - h / 2.0, w, h))
+        }
     }
 
     private fun selectionBoundsContent(): Rect? {
@@ -5527,6 +5547,10 @@ class InteractionController(
         const val TEXT_MAX_PT = 96.0
         const val LONG_PRESS_MS = 450L
         const val LONG_PRESS_SLOP = 6.0
+        /** Moderate movement tolerance for stylus long-press in Lasso mode: ignores tremor, cancels on slow drags. */
+        const val STYLUS_LONG_PRESS_SLOP = 14.0
+        /** Slightly longer hold for stylus lasso menu so deliberate drags never trigger Insert Image. */
+        const val STYLUS_LASSO_LONG_PRESS_MS = 550L
 
         /** How near a lone selected shape's outline (device px) a drawing tool's press grabs it. */
         const val OUTLINE_GRAB = 14.0

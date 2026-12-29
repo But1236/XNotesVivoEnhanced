@@ -20,7 +20,6 @@ enum class ToolbarItem(val id: String) {
     HIGHLIGHTER("highlighter"),
     ERASER("eraser"),
     PAN("pan"),
-    SELECT("select"),
     LASSO("lasso"),
     SCREENSHOT("screenshot"),
     WAND("wand"),
@@ -160,12 +159,12 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.HOME,
             ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
             ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
-            ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.WAND,
+            ToolbarItem.PAN, ToolbarItem.LASSO, ToolbarItem.WAND,
             ToolbarItem.TAPE, ToolbarItem.SHAPE,
             ToolbarItem.IMAGE, ToolbarItem.COLORS, ToolbarItem.UNDO, ToolbarItem.REDO,
         )
 
-        /** Everything the paged bar can hold (Screenshot is merged into Lasso as a mode toggle). */
+        /** Everything the paged bar can hold (Screenshot and Select are merged into Lasso). */
         val NOTE_ITEMS: Set<ToolbarItem> = ToolbarItem.entries.filter { it != ToolbarItem.SCREENSHOT }.toSet()
 
         /** The note bar as it ships; the gear after it is always on the bar, not part of the layout. */
@@ -176,7 +175,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
                 ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
-            listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE),
+            listOf(ToolbarItem.PAN, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE),
             listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.MARKUP),
             listOf(ToolbarItem.IMAGE),
             listOf(ToolbarItem.COLORS),
@@ -191,7 +190,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
                 ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
-            listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO),
+            listOf(ToolbarItem.PAN, ToolbarItem.LASSO),
             listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE),
             listOf(ToolbarItem.IMAGE),
             listOf(ToolbarItem.COLORS),

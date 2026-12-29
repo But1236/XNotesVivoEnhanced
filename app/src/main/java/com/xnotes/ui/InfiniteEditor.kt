@@ -429,12 +429,12 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     fun armTool(next: Tool) {
         commitText()
         // Leaving the selection tools drops the selection, so its chrome cannot linger over ink.
-        if (tool != next && (tool == Tool.SELECT || tool == Tool.LASSO)) interaction.clearSelection()
+        if (tool != next && tool == Tool.LASSO) interaction.clearSelection()
         // After the clear, so a long-press grab's borrowed selection tool is never remembered.
         if (tool != next) {
             previousTool = tool
             if (next == Tool.ERASER) toolBeforeEraser = tool
-            if (next == Tool.SELECT) toolBeforeSelect = tool
+            if (next == Tool.LASSO) toolBeforeSelect = tool
         }
         adoptTool(next)
     }
@@ -454,7 +454,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
      */
     private fun maybeSwitchBackAfterSelect() {
         if (interaction.grabbing) return
-        if (tool != Tool.SELECT || !toolConfig(Tool.SELECT).switchBackAfterSelect) return
+        if (tool != Tool.LASSO || !toolConfig(Tool.LASSO).switchBackAfterSelect) return
         toolBeforeSelect?.takeIf { it.isStroke }?.let { armTool(it) }
     }
 
@@ -612,7 +612,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         history.push(AddCanvasItems(document, clones))
         if (clip.cut && ItemClipboard.clip === clip) ItemClipboard.clip = null
         selection.select(clones)
-        armTool(Tool.SELECT)
+        armTool(Tool.LASSO)
         markDirty()
         refresh()
         publishOverlay()
@@ -637,10 +637,9 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     override fun pasteClipboardImageAt(content: Pt) {
-        val autoSelect = toolConfig(Tool.SELECT).autoSelectAfterPasteImage
         kotlin.concurrent.thread(name = "xnotes-clip-read", isDaemon = true) {
             val bytes = com.xnotes.platform.SystemClipboard.imageBytes(appContext) ?: return@thread
-            mainHandler.post { insertImage(bytes, content, selectAfter = autoSelect) }
+            mainHandler.post { insertImage(bytes, content, selectAfter = true) }
         }
     }
 
@@ -1070,15 +1069,20 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         return base.copy(rgba = base.colorOverride ?: inkColor)
     }
 
+    private var toolConfigRevision by androidx.compose.runtime.mutableIntStateOf(0)
+
     /**
      * The stored style for [tool], without the ink colour folded in. The popups edit this, and it
      * is what gets persisted, so a pen tuned here is the same pen on a note.
      */
-    override fun toolConfig(tool: Tool): ToolConfig =
-        toolConfigs.getOrPut(tool) { ToolDefaults.configFor(tool) }
+    override fun toolConfig(tool: Tool): ToolConfig {
+        toolConfigRevision // read state so Compose toolbars recompose when colourOverride changes
+        return toolConfigs.getOrPut(tool) { ToolDefaults.configFor(tool) }
+    }
 
     override fun updateToolConfig(tool: Tool, config: ToolConfig) {
         toolConfigs[tool] = config
+        toolConfigRevision++
         onToolStyleChanged?.invoke()
     }
 
@@ -1110,6 +1114,48 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     override val hostToolbarColors: List<Rgba> get() = toolbarColors
     override val hostActiveColorIndex: Int get() = activeColorIndex
     override val hostRecentColors: List<Rgba> get() = recentsWith(recentColors, toolbarColors)
+    override val hostRecentSpecialColors: List<Rgba> get() = recentsWith(recentSpecialColors, toolbarColors)
+
+    override fun rememberRecentColor(color: Rgba) {
+        onColorRemembered?.invoke(color)
+    }
+
+    override fun rememberSpecialColor(color: Rgba) {
+        onSpecialColorRemembered?.invoke(color)
+    }
+
+    override fun specialSlotsFor(tool: Tool): List<Rgba> {
+        toolConfigRevision
+        val stored = penSpecialSlots[tool]
+        if (stored != null && stored.size == 3) return stored
+        return listOf(
+            toolbarColors.getOrElse(0) { Rgba(229, 57, 53) },
+            toolbarColors.getOrElse(1) { Rgba(30, 136, 229) },
+            toolbarColors.getOrElse(2) { Rgba(67, 160, 71) },
+        )
+    }
+
+    override fun specialSlotIndexFor(tool: Tool): Int {
+        toolConfigRevision
+        return (penSpecialSlotIndex[tool] ?: 0).coerceIn(0, 2)
+    }
+
+    override fun setSpecialSlotColor(tool: Tool, slotIndex: Int, color: Rgba) {
+        val i = slotIndex.coerceIn(0, 2)
+        val slots = specialSlotsFor(tool).toMutableList()
+        slots[i] = color
+        penSpecialSlots = penSpecialSlots + (tool to slots)
+        penSpecialSlotIndex = penSpecialSlotIndex + (tool to i)
+        toolConfigRevision++
+        onSpecialSlotChanged?.invoke(tool, i, color)
+    }
+
+    override fun selectSpecialSlot(tool: Tool, slotIndex: Int) {
+        val i = slotIndex.coerceIn(0, 2)
+        penSpecialSlotIndex = penSpecialSlotIndex + (tool to i)
+        toolConfigRevision++
+        onSpecialSlotSelected?.invoke(tool, i)
+    }
     override val hostPaperColor: Rgba get() = view.paperColor
     override val hostZoom: Double get() = viewport.zoom
 
@@ -1252,10 +1298,22 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     /** Fired when the picker closed on a colour, so the host can keep it among its recents. */
     var onColorRemembered: ((Rgba) -> Unit)? = null
 
+    /** Fired when a per-pen special colour was picked, so the host can keep it among special recents. */
+    var onSpecialColorRemembered: ((Rgba) -> Unit)? = null
+
+    /** Fired when a pen's fixed special colour slot (0..2) was edited in-place. */
+    var onSpecialSlotChanged: ((Tool, Int, Rgba) -> Unit)? = null
+
+    /** Fired when a pen's active special slot index (0..2) changed. */
+    var onSpecialSlotSelected: ((Tool, Int) -> Unit)? = null
+
     /** The toolbar's swatches and recents, handed over by the host so both surfaces share them. */
     var toolbarColors by mutableStateOf(InkPalette.dark)
     var activeColorIndex by mutableStateOf(0)
     var recentColors by mutableStateOf<List<Rgba>>(emptyList())
+    var recentSpecialColors by mutableStateOf<List<Rgba>>(emptyList())
+    var penSpecialSlots by mutableStateOf<Map<Tool, List<Rgba>>>(emptyMap())
+    var penSpecialSlotIndex by mutableStateOf<Map<Tool, Int>>(emptyMap())
     var toolbarColorCount by mutableStateOf(5)
 
     /** How this bar is arranged, handed over by the host, which owns the settings file. */
@@ -1736,7 +1794,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         commitItem(item)
         if (selectAfter) {
             selection.select(listOf(item))
-            armTool(Tool.SELECT)
+            armTool(Tool.LASSO)
             publishOverlay()
         }
         return true
@@ -2222,7 +2280,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     fun selectAll() {
         if (document.isEmpty) return
         selection.select(document.items.filter { !it.locked })
-        armTool(Tool.SELECT)
+        armTool(Tool.LASSO)
         publishOverlay()
     }
 

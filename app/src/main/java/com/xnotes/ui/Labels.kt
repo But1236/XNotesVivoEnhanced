@@ -37,7 +37,6 @@ val Tool.labelRes: Int
         Tool.HIGHLIGHTER -> R.string.tool_highlighter
         Tool.ERASER -> R.string.tool_eraser
         Tool.PAN -> R.string.tool_pan
-        Tool.SELECT -> R.string.tool_select
         Tool.LASSO -> R.string.tool_lasso
         Tool.SCREENSHOT -> R.string.tool_screenshot
         Tool.SHAPE -> R.string.tool_shape
@@ -90,7 +89,6 @@ val ToolbarItem.labelRes: Int
         ToolbarItem.HIGHLIGHTER -> R.string.tool_highlighter
         ToolbarItem.ERASER -> R.string.tool_eraser
         ToolbarItem.PAN -> R.string.tool_pan
-        ToolbarItem.SELECT -> R.string.tool_select
         ToolbarItem.LASSO -> R.string.tool_lasso
         ToolbarItem.SCREENSHOT -> R.string.tool_screenshot
         ToolbarItem.WAND -> R.string.tool_wand

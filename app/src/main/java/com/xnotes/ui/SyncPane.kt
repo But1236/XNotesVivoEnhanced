@@ -136,6 +136,11 @@ private const val BLOCK_ROWS = 8
  */
 @Composable
 internal fun SyncPane(editor: Editor, sidebarOpen: Boolean, onShowSidebar: () -> Unit, live: Boolean = true) {
+    MultiSyncPane(editor = editor, sidebarOpen = sidebarOpen, onShowSidebar = onShowSidebar, live = live)
+}
+
+@Composable
+private fun LegacySyncPaneUnused(editor: Editor, sidebarOpen: Boolean, onShowSidebar: () -> Unit, live: Boolean = true) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val s by remember(live) { if (live) SyncEngine.state else emptyFlow<SyncEngine.State>() }.collectAsState(SyncEngine.state.value)
@@ -1283,7 +1288,7 @@ private fun TextAction(label: String, danger: Boolean = false, onClick: () -> Un
 
 /** The page's main action: filled with the accent. */
 @Composable
-private fun FilledButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun FilledButton(icon: ImageVector?, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.medium
     val fill = if (enabled) palette.accent.toComposeColor() else palette.border.toComposeColor()
@@ -1293,14 +1298,14 @@ private fun FilledButton(icon: ImageVector, label: String, enabled: Boolean = tr
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
         Text(label, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 /** A page's outlined button, its icon in the accent. */
 @Composable
-private fun OutlineButton(icon: ImageVector?, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun OutlineButton(icon: ImageVector?, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.small
     val tint = if (enabled) palette.accent.toComposeColor() else palette.textDim.toComposeColor().copy(alpha = 0.5f)

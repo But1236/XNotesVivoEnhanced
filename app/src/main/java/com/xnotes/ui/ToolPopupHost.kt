@@ -14,6 +14,29 @@ interface SwatchHost {
     val hostToolbarColors: List<Rgba>
     val hostToolbarColorCount: Int
     val hostRecentColors: List<Rgba>
+    val hostRecentSpecialColors: List<Rgba> get() = hostRecentColors
+
+    /** Remember a default toolbar colour among the recents. */
+    fun rememberRecentColor(color: Rgba) {}
+
+    /** Remember a per-pen special colour among the special recents. */
+    fun rememberSpecialColor(color: Rgba) {}
+
+    /** Per-pen fixed 3 special colour slots (colour 1, 2, 3). */
+    fun specialSlotsFor(tool: Tool): List<Rgba> = listOf(
+        hostToolbarColors.getOrElse(0) { Rgba(229, 57, 53) },
+        hostToolbarColors.getOrElse(1) { Rgba(30, 136, 229) },
+        hostToolbarColors.getOrElse(2) { Rgba(67, 160, 71) },
+    )
+
+    /** Currently selected special slot index (0..2) for [tool]. */
+    fun specialSlotIndexFor(tool: Tool): Int = 0
+
+    /** Replace slot [slotIndex] of [tool] in-place (the other two slots never shift). */
+    fun setSpecialSlotColor(tool: Tool, slotIndex: Int, color: Rgba) {}
+
+    /** Select slot [slotIndex] (0..2) for [tool]. */
+    fun selectSpecialSlot(tool: Tool, slotIndex: Int) {}
 
     /** Recolour swatch [index] everywhere without arming it, live while a picker is open; the ink follows if it is the active one. */
     fun recolorSwatch(index: Int, color: Rgba)

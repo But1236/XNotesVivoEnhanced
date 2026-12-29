@@ -129,6 +129,10 @@ data class ToolConfig(
     val lassoSelectImages: Boolean = true,
     /** Select: automatically switch to [Tool.SELECT] and select the image after pasting an image. Only used by [Tool.SELECT]. */
     val autoSelectAfterPasteImage: Boolean = false,
+    /** Insert space: keep the page height unchanged instead of growing it. Only [Tool.INSERT_SPACE]. */
+    val insertSpaceKeepPageLength: Boolean = false,
+    /** Insert space (when keeping page length): true = delete/cover band without moving items, false = split & overflow to neighbor page. */
+    val insertSpaceCoverMode: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MARKUP_INTENSITY = 0.9
@@ -164,7 +168,7 @@ object ToolDefaults {
     }
 
     /** Tools whose config is persisted in settings (spec 09 §2). */
-    val persistedTools = listOf(Tool.PEN, Tool.DASHED, Tool.CALLIGRAPHY, Tool.SPEED, Tool.TAPER, Tool.HIGHLIGHTER, Tool.ERASER, Tool.SELECT, Tool.LASSO, Tool.MARKUP, Tool.TAPE, Tool.INSERT_SPACE)
+    val persistedTools = listOf(Tool.PEN, Tool.DASHED, Tool.CALLIGRAPHY, Tool.SPEED, Tool.TAPER, Tool.HIGHLIGHTER, Tool.ERASER, Tool.LASSO, Tool.MARKUP, Tool.TAPE, Tool.INSERT_SPACE)
 }
 
 /**

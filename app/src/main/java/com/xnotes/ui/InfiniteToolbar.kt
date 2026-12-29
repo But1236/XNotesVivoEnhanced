@@ -29,7 +29,6 @@ private val CANVAS_TOOL_OF: Map<ToolbarItem, Tool> = mapOf(
     ToolbarItem.HIGHLIGHTER to Tool.HIGHLIGHTER,
     ToolbarItem.ERASER to Tool.ERASER,
     ToolbarItem.PAN to Tool.PAN,
-    ToolbarItem.SELECT to Tool.SELECT,
     ToolbarItem.LASSO to Tool.LASSO,
     ToolbarItem.SHAPE to Tool.SHAPE,
     ToolbarItem.TAPE to Tool.TAPE,
@@ -69,7 +68,6 @@ fun InfiniteToolbar(
         Tool.PAN to XnotesIcons.pan,
         Tool.ERASER to XnotesIcons.eraser,
         Tool.SHAPE to XnotesIcons.shape,
-        Tool.SELECT to XnotesIcons.select,
         Tool.LASSO to XnotesIcons.lasso,
         Tool.TAPE to XnotesIcons.tape,
     )
@@ -106,17 +104,22 @@ fun InfiniteToolbar(
                             Box {
                                 // Tapping the armed tool again opens its settings, as the paged bar does.
                                 val armed = editor.tool == tool
-                                val configurable = tool.isStroke || tool == Tool.ERASER || tool == Tool.SHAPE || tool == Tool.SELECT || tool == Tool.LASSO || tool == Tool.TAPE
+                                val configurable = tool.isStroke || tool == Tool.ERASER || tool == Tool.SHAPE || tool == Tool.LASSO || tool == Tool.TAPE
+                                val penColor = if (tool.isStroke) {
+                                    val rgba = editor.toolConfig(tool).colorOverride
+                                        ?: editor.toolbarColors.getOrNull(editor.activeColorIndex)
+                                    rgba?.toComposeColor()
+                                } else null
                                 ToolbarIcon(
                                     icon,
                                     stringResource(tool.labelRes),
                                     active = armed,
                                     hint = if (armed && configurable) stringResource(R.string.tip_tap_for_settings) else null,
+                                    tintOverride = penColor,
                                 ) {
                                     when {
                                         tool == Tool.ERASER && editor.tool == tool -> eraserOpen = true
                                         tool == Tool.SHAPE && editor.tool == tool -> shapeOpen = true
-                                        tool == Tool.SELECT && editor.tool == tool -> selectOpen = true
                                         tool == Tool.LASSO && editor.tool == tool -> lassoOpen = true
                                         tool == Tool.TAPE && editor.tool == tool -> tapeOpen = true
                                         tool.isStroke && editor.tool == tool -> penOpen = tool
@@ -127,7 +130,6 @@ fun InfiniteToolbar(
                                 // controls, same wording, same ranges, and they cannot drift apart.
                                 if (tool == Tool.ERASER && eraserOpen) EraserConfigPopup(editor) { eraserOpen = false }
                                 if (tool == Tool.SHAPE && shapeOpen) ShapeConfigPopup(editor) { shapeOpen = false }
-                                if (tool == Tool.SELECT && selectOpen) SelectConfigPopup(editor) { selectOpen = false }
                                 if (tool == Tool.LASSO && lassoOpen) LassoConfigPopup(editor) { lassoOpen = false }
                                 if (tool == Tool.TAPE && tapeOpen) TapeConfigPopup(editor) { tapeOpen = false }
                                 if (penOpen == tool) ToolConfigPopup(editor, tool) { penOpen = null }
@@ -151,15 +153,54 @@ fun InfiniteToolbar(
                         onRecord = onRecordAudio,
                     )
 
-                    ToolbarItem.COLORS ->
-                        editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { i, color ->
-                            Box {
-                                Swatch(color.toComposeColor(), active = editor.activeColorIndex == i, drag = editor, ink = color) {
-                                    if (editor.activeColorIndex == i) switcherIndex = i else editor.pickColor(i)
+                    ToolbarItem.COLORS -> {
+                        val armedTool = editor.tool
+                        val specialColor = if (armedTool.isStroke) editor.toolConfig(armedTool).colorOverride else null
+                        if (specialColor != null) {
+                            val specialDots = editor.hostRecentSpecialColors.take(3)
+                            specialDots.forEachIndexed { i, color ->
+                                val isActive = color == specialColor
+                                Box {
+                                    Swatch(color.toComposeColor(), active = isActive, drag = editor, ink = color) {
+                                        if (isActive) {
+                                            switcherIndex = i
+                                        } else {
+                                            editor.updateToolConfig(armedTool, editor.toolConfig(armedTool).copy(colorOverride = color))
+                                            editor.rememberSpecialColor(color)
+                                        }
+                                    }
+                                    if (switcherIndex == i) {
+                                        CombinedColorPickerPopup(
+                                            initial = specialColor,
+                                            recents = editor.hostRecentSpecialColors,
+                                            onDismiss = { switcherIndex = null },
+                                            onPick = { picked ->
+                                                editor.updateToolConfig(armedTool, editor.toolConfig(armedTool).copy(colorOverride = picked))
+                                                editor.rememberSpecialColor(picked)
+                                            },
+                                        )
+                                    }
                                 }
-                                if (switcherIndex == i) ColorSwitcherPopup(editor, i) { switcherIndex = null }
+                            }
+                        } else {
+                            val activeInk = editor.toolbarColors.getOrNull(editor.activeColorIndex)
+                            val defaultDots = editor.hostRecentColors.take(3)
+                            defaultDots.forEachIndexed { i, color ->
+                                val isActive = color == activeInk
+                                Box {
+                                    Swatch(color.toComposeColor(), active = isActive, drag = editor, ink = color) {
+                                        if (isActive) {
+                                            switcherIndex = i
+                                        } else {
+                                            editor.setSwatchColor(editor.activeColorIndex, color)
+                                            editor.rememberRecentColor(color)
+                                        }
+                                    }
+                                    if (switcherIndex == i) ColorSwitcherPopup(editor, editor.activeColorIndex) { switcherIndex = null }
+                                }
                             }
                         }
+                    }
 
                     ToolbarItem.UNDO ->
                         ToolbarIcon(XnotesIcons.undo, stringResource(R.string.undo), enabled = editor.canUndo, shortcut = Keys.UNDO) { editor.undo() }

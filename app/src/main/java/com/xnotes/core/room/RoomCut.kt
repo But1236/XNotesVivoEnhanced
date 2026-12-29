@@ -63,6 +63,229 @@ object RoomCut {
         return apply(page, room.sideways, a, b, a - b, Rooms.closed(page.rooms, room, a, b))
     }
 
+    /**
+     * Cover mode (keep page length): delete everything inside `[fromY, toY]` (clamped to page height),
+     * cutting strokes and upright images cleanly at the band edges without moving anything.
+     * Leaves `page.height` unchanged and does not add a tinted [Room] band.
+     */
+    fun coverStrip(page: Page, fromY: Double, toY: Double): Command? {
+        val a = minOf(fromY, toY).coerceIn(0.0, page.height)
+        val b = maxOf(fromY, toY).coerceIn(0.0, page.height)
+        if (b - a <= Rooms.EPS) return null
+        val before = page.items.toList()
+        val after = ArrayList<CanvasItem>(before.size)
+        val changed = ArrayList<CanvasItem>()
+        val changedBefore = ArrayList<GeometrySnapshot>()
+        for (unit in units(before)) {
+            val (lo, hi) = extent(unit, false)
+            if (lo >= a - EPS && hi <= b + EPS) continue
+            if (hi <= a + EPS || lo >= b - EPS) {
+                after += unit
+                continue
+            }
+            if (unit.size == 1 && cuttable(unit[0], false)) {
+                val item = unit[0]
+                val snap = item.snapshotGeometry()
+                val (upper, _) = splitAtY(item, a)
+                val (_, lower) = splitAtY(item, b)
+                if (upper != null && lower != null) {
+                    changed += upper
+                    changedBefore += snap
+                    after += upper
+                    after += lower
+                } else if (upper != null) {
+                    changed += upper
+                    changedBefore += snap
+                    after += upper
+                } else if (lower != null) {
+                    changed += lower
+                    changedBefore += snap
+                    after += lower
+                }
+            } else {
+                after += unit
+            }
+        }
+        page.items.clear()
+        page.items.addAll(after)
+        val commands = ArrayList<Command>()
+        commands += ReplacePageItems(page, before, after)
+        if (changed.isNotEmpty()) commands += TransformItems(changed, changedBefore, changed.map { it.snapshotGeometry() })
+        return CompositeCommand(commands)
+    }
+
+    /**
+     * Split mode (keep page length): open space at [at] by [size] without growing `page.height`
+     * and without adding a tinted [Room] band.
+     * - Downward (`upward == false`): items below [at] shift down by `+size`; anything past `page.height`
+     *   (split cleanly at `page.height` if cuttable) moves to the top of the next page (created if missing).
+     * - Upward (`upward == true`): items above [at] shift up by `-size`; anything past `0.0`
+     *   (split cleanly at `0.0` if cuttable) moves to the bottom of the previous page (created if missing).
+     */
+    fun openFixed(
+        doc: Document,
+        pageIndex: Int,
+        at: Double,
+        size: Double,
+        upward: Boolean,
+    ): Command? {
+        val page = doc.pages.getOrNull(pageIndex) ?: return null
+        if (size <= Rooms.EPS) return null
+        val clampedAt = at.coerceIn(0.0, page.height)
+        val shift = if (upward) -size else size
+
+        val before = page.items.toList()
+        val after = ArrayList<CanvasItem>(before.size + 4)
+        val overflow = ArrayList<CanvasItem>()
+        val movedOriginals = ArrayList<CanvasItem>()
+        val wrappedOriginals = ArrayList<CanvasItem>()
+        val freshClones = java.util.Collections.newSetFromMap(IdentityHashMap<CanvasItem, Boolean>())
+
+        fun routeShifted(item: CanvasItem) {
+            val (lo, hi) = extent(listOf(item), false)
+            if (upward) {
+                when {
+                    hi <= EPS -> overflow += item
+                    lo >= -EPS -> after += item
+                    cuttable(item, false) -> {
+                        val (overPart, stayPart) = splitAtY(item, 0.0)
+                        overPart?.let { freshClones.add(it); overflow += it }
+                        stayPart?.let { freshClones.add(it); after += it }
+                    }
+                    else -> overflow += item
+                }
+            } else {
+                when {
+                    lo >= page.height - EPS -> overflow += item
+                    hi <= page.height + EPS -> after += item
+                    cuttable(item, false) -> {
+                        val (stayPart, overPart) = splitAtY(item, page.height)
+                        stayPart?.let { freshClones.add(it); after += it }
+                        overPart?.let { freshClones.add(it); overflow += it }
+                    }
+                    else -> overflow += item
+                }
+            }
+        }
+
+        for (unit in units(before)) {
+            val (lo, hi) = extent(unit, false)
+            val whollyMoving = if (upward) hi <= clampedAt + EPS else lo >= clampedAt - EPS
+            val whollyStaying = if (upward) lo >= clampedAt - EPS else hi <= clampedAt + EPS
+            when {
+                whollyStaying -> after += unit
+                whollyMoving -> {
+                    for (item in unit) {
+                        item.translate(0.0, shift)
+                        movedOriginals += item
+                        routeShifted(item)
+                    }
+                }
+                unit.size == 1 && cuttable(unit[0], false) -> {
+                    val (upper, lower) = splitAtY(unit[0], clampedAt)
+                    if (upward) {
+                        lower?.let { freshClones.add(it); after += it }
+                        upper?.let {
+                            freshClones.add(it)
+                            it.translate(0.0, shift)
+                            routeShifted(it)
+                        }
+                    } else {
+                        upper?.let { freshClones.add(it); after += it }
+                        lower?.let {
+                            freshClones.add(it)
+                            it.translate(0.0, shift)
+                            routeShifted(it)
+                        }
+                    }
+                }
+                else -> after += unit
+            }
+        }
+
+        val commands = ArrayList<Command>()
+        page.items.clear()
+        page.items.addAll(after)
+        commands += ReplacePageItems(page, before, after)
+
+        if (overflow.isNotEmpty()) {
+            val targetIdx = if (upward) pageIndex - 1 else pageIndex + 1
+            val targetPage: Page
+            if (targetIdx in doc.pages.indices) {
+                targetPage = doc.pages[targetIdx]
+            } else {
+                val insertAt = if (upward) 0 else doc.pages.size
+                targetPage = Page(width = page.width, height = page.height)
+                doc.pages.add(insertAt, targetPage)
+                commands += com.xnotes.core.history.AddPage(doc, targetPage, insertAt)
+            }
+            val targetBefore = targetPage.items.toList()
+            val wrapDy = if (upward) targetPage.height else -page.height
+            for (item in overflow) {
+                item.translate(0.0, wrapDy)
+                if (item !in freshClones) wrappedOriginals += item
+            }
+            val targetAfter = targetBefore + overflow
+            targetPage.items.clear()
+            targetPage.items.addAll(targetAfter)
+            commands += ReplacePageItems(targetPage, targetBefore, targetAfter)
+            if (wrappedOriginals.isNotEmpty()) commands += MoveItems(wrappedOriginals, 0.0, wrapDy)
+        }
+        if (movedOriginals.isNotEmpty()) commands += MoveItems(movedOriginals, 0.0, shift)
+        return CompositeCommand(commands)
+    }
+
+    /**
+     * Split a cuttable item (Stroke or upright ImageItem) strictly into fresh `(upper, lower)` pieces
+     * along horizontal line `y`, without mutating the original item.
+     */
+    private fun splitAtY(item: CanvasItem, y: Double): Pair<CanvasItem?, CanvasItem?> {
+        val (lo, hi) = extent(listOf(item), false)
+        val hasUpper = lo < y - EPS
+        val hasLower = hi > y + EPS
+        if (!hasUpper && !hasLower) return null to null
+        return when (item) {
+            is Stroke -> {
+                val mid = item.bounds().centerX
+                val upper = if (hasUpper) {
+                    Stroke(item).also {
+                        it.locked = item.locked
+                        it.sync = item.sync
+                        if (hasLower) it.cuts = CutEdges.with(item.cuts, CutEdge.along(y, false, keepAfter = false, near = mid))
+                    }
+                } else null
+                val lower = if (hasLower) {
+                    Stroke(item).also {
+                        it.locked = item.locked
+                        it.sync = item.sync
+                        if (hasUpper) it.cuts = CutEdges.with(item.cuts, CutEdge.along(y, false, keepAfter = true, near = mid))
+                    }
+                } else null
+                upper to lower
+            }
+            is ImageItem -> {
+                val split = ImageCrop.split(item, Pt(item.rect.center.x, y), Pt(0.0, 1.0))
+                if (split == null) {
+                    return if (hasUpper) item to null else null to item
+                }
+                val upper = if (hasUpper) {
+                    ImageItem(item.image, ImageCrop.croppedRect(item, split.first), item.orientation, item.angle, item.flip, ImageCrop.partOf(item, split.first)).also {
+                        it.locked = item.locked
+                        it.sync = item.sync
+                    }
+                } else null
+                val lower = if (hasLower) {
+                    ImageItem(item.image, ImageCrop.croppedRect(item, split.second), item.orientation, item.angle, item.flip, ImageCrop.partOf(item, split.second)).also {
+                        it.locked = item.locked
+                        it.sync = item.sync
+                    }
+                } else null
+                upper to lower
+            }
+            else -> if (hasUpper) item to null else null to item
+        }
+    }
+
     /** What happens to one item, or one group whose members go together. */
     enum class Fate { STAYS, MOVES, CUT, GOES }
 

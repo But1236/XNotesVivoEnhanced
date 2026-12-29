@@ -10,7 +10,6 @@ enum class Tool(val id: String) {
     HIGHLIGHTER("highlighter"),
     ERASER("eraser"),
     PAN("pan"),
-    SELECT("select"),
     LASSO("lasso"),
     SCREENSHOT("screenshot"),
     SHAPE("shape"),
@@ -38,16 +37,16 @@ enum class Tool(val id: String) {
      * usable by finger either way.
      */
     val fingerPansWhenOff: Boolean get() = isStroke ||
-        this == SELECT || this == LASSO || this == SCREENSHOT || this == SHAPE || this == ERASER || this == MARKUP || this == TAPE ||
+        this == LASSO || this == SCREENSHOT || this == SHAPE || this == ERASER || this == MARKUP || this == TAPE ||
         this == INSERT_SPACE
 
     companion object {
-        fun fromId(id: String?): Tool? = entries.firstOrNull { it.id == id }
+        fun fromId(id: String?): Tool? = if (id == "select") LASSO else entries.firstOrNull { it.id == id }
 
         /** Armed at startup. */
         val DEFAULT = PAN
 
         /** Quick-tool-wheel order (spec 06 §11 / 10 §7). */
-        val wheelOrder = listOf(PEN, DASHED, CALLIGRAPHY, SPEED, TAPER, HIGHLIGHTER, ERASER, SELECT, LASSO, INSERT_SPACE, SCREENSHOT, TAPE, SHAPE, TEXT, MARKUP, PAN)
+        val wheelOrder = listOf(PEN, DASHED, CALLIGRAPHY, SPEED, TAPER, HIGHLIGHTER, ERASER, LASSO, INSERT_SPACE, SCREENSHOT, TAPE, SHAPE, TEXT, MARKUP, PAN)
     }
 }

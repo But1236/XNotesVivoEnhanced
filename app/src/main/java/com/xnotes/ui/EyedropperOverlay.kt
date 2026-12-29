@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -88,24 +89,35 @@ fun EyedropperOverlay() {
     DisposableEffect(Unit) { onDispose { Eyedropper.end() } }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow(); width = it.size.width }) {
         val at = Eyedropper.finger?.minus(origin)
-        if (at == null) {
-            Text(
-                stringResource(R.string.eyedropper_hint),
-                color = palette.text.toComposeColor(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 72.dp)
-                    .background(palette.menuBg.toComposeColor(), MaterialTheme.shapes.large)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        } else {
-            val loupe = 56.dp
-            val lift = with(density) { 88.dp.toPx() }
+        if (at != null) {
+            val loupe = 52.dp
+            val lift = with(density) { 56.dp.toPx() }
             val half = with(density) { loupe.toPx() / 2 }
+            val arm = with(density) { 10.dp.toPx() }
+            val gap = with(density) { 2.5.dp.toPx() }
+            val whiteStroke = with(density) { 3.dp.toPx() }
+            val darkStroke = with(density) { 1.4.dp.toPx() }
+            // Crosshair right under the stylus tip / touch point
+            Canvas(Modifier.fillMaxSize()) {
+                val c = at
+                val segs = listOf(
+                    Offset(c.x - arm, c.y) to Offset(c.x - gap, c.y),
+                    Offset(c.x + gap, c.y) to Offset(c.x + arm, c.y),
+                    Offset(c.x, c.y - arm) to Offset(c.x, c.y - gap),
+                    Offset(c.x, c.y + gap) to Offset(c.x, c.y + arm),
+                )
+                for ((a, b) in segs) {
+                    drawLine(Color.White.copy(alpha = 0.9f), a, b, strokeWidth = whiteStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+                for ((a, b) in segs) {
+                    drawLine(Color.Black.copy(alpha = 0.85f), a, b, strokeWidth = darkStroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+            // Circular colour preview directly above the crosshair
             Box(
                 Modifier
                     .offset {
-                        // Near the top edge the loupe drops below the finger instead.
+                        // Near the top edge the preview circle drops below the crosshair instead.
                         val y = if (at.y - lift - half >= 0f) at.y - lift - half else at.y + lift - half
                         val x = (at.x - half).coerceIn(0f, (width - 2 * half).coerceAtLeast(0f))
                         IntOffset(x.roundToInt(), y.roundToInt())
@@ -113,7 +125,7 @@ fun EyedropperOverlay() {
                     .size(loupe)
                     .border(3.dp, Color.White, CircleShape)
                     .padding(3.dp)
-                    .border(1.dp, Color.Black, CircleShape)
+                    .border(1.dp, Color.Black.copy(alpha = 0.6f), CircleShape)
                     .background((Eyedropper.sampled ?: Rgba(0, 0, 0, 0)).toComposeColor(), CircleShape),
             )
         }
@@ -127,6 +139,24 @@ class EyedropperTouch(window: Window) {
     private val sampler = PixelSampler(window)
     private var mode = Mode.PASS
     private var pointer = -1
+
+    fun dispatchHover(ev: MotionEvent): Boolean {
+        if (Eyedropper.target == null) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                val x = ev.getX(0)
+                val y = ev.getY(0)
+                Eyedropper.finger = Offset(x, y)
+                sampler.sample(x, y) { if (it != null && Eyedropper.target != null) Eyedropper.sampled = it }
+                return true
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                if (mode != Mode.PICK) Eyedropper.finger = null
+                return true
+            }
+        }
+        return false
+    }
 
     fun dispatch(ev: MotionEvent, pass: (MotionEvent) -> Boolean): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {

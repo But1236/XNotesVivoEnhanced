@@ -296,11 +296,7 @@ class EditorActivity : ComponentActivity() {
                 val targetLoc = IntArray(2).also { targetView.getLocationInWindow(it) }
                 val localX = (dropWinX - targetLoc[0]).toDouble()
                 val localY = (dropWinY - targetLoc[1]).toDouble()
-                val autoSelect = if (isCanvas) {
-                    active.infinite.toolConfig(com.xnotes.core.tools.Tool.SELECT).autoSelectAfterPasteImage
-                } else {
-                    active.controller.configFor(com.xnotes.core.tools.Tool.SELECT).autoSelectAfterPasteImage
-                }
+                val autoSelect = true
                 val items = (0 until clip.itemCount).map { clip.getItemAt(it) }
                 lifecycleScope.launch {
                     val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -374,6 +370,11 @@ class EditorActivity : ComponentActivity() {
         } finally {
             rewritten.recycle()
         }
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (eyedropperTouch.dispatchHover(ev)) return true
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     // A file arriving while we're already running: singleTask reuses this instance via onNewIntent.

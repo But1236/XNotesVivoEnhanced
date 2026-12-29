@@ -99,7 +99,6 @@ fun Toolbar(
         Tool.HIGHLIGHTER to ImageVector.vectorResource(R.drawable.ic_stroke_highlighter),
         Tool.ERASER to XnotesIcons.eraser,
         Tool.PAN to XnotesIcons.pan,
-        Tool.SELECT to XnotesIcons.select,
         Tool.LASSO to XnotesIcons.lasso,
         Tool.SCREENSHOT to XnotesIcons.scissors,
         Tool.SHAPE to XnotesIcons.shape,
@@ -171,7 +170,7 @@ private fun ToolbarItemView(
 
         ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
         ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER, ToolbarItem.PAN,
-        ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.SCREENSHOT, ToolbarItem.SHAPE,
+        ToolbarItem.LASSO, ToolbarItem.SCREENSHOT, ToolbarItem.SHAPE,
         ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.TAPE, ToolbarItem.INSERT_SPACE -> {
             val tool = Tool.fromId(item.id)
             if (tool != null) ToolButton(editor, tool, toolIcons[tool], configForTool, setConfigForTool)
@@ -193,16 +192,64 @@ private fun ToolbarItemView(
         ToolbarItem.SEARCH ->
             ToolbarIcon(XnotesIcons.search, stringResource(R.string.search), active = editor.searchOpen, shortcut = Keys.SEARCH) { editor.toggleSearch() }
 
-        ToolbarItem.COLORS -> editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { i, color ->
-            Box {
-                Swatch(
-                    color = color.toComposeColor(),
-                    active = i == editor.activeColorIndex,
-                    drag = editor,
-                    ink = color,
-                    onClick = { if (i == editor.activeColorIndex) setSwitcherIndex(i) else editor.pickColor(i) },
-                )
-                if (switcherIndex == i) ColorSwitcherPopup(editor, i) { setSwitcherIndex(null) }
+        ToolbarItem.COLORS -> {
+            val armedTool = editor.tool
+            val specialColor = if (armedTool.isStroke) editor.toolConfig(armedTool).colorOverride else null
+            if (specialColor != null) {
+                val specialDots = editor.hostRecentSpecialColors.take(3)
+                specialDots.forEachIndexed { i, color ->
+                    val isActive = color == specialColor
+                    Box {
+                        Swatch(
+                            color = color.toComposeColor(),
+                            active = isActive,
+                            drag = editor,
+                            ink = color,
+                            onClick = {
+                                if (isActive) {
+                                    setSwitcherIndex(i)
+                                } else {
+                                    editor.updateToolConfig(armedTool, editor.toolConfig(armedTool).copy(colorOverride = color))
+                                    editor.rememberSpecialColor(color)
+                                }
+                            },
+                        )
+                        if (switcherIndex == i) {
+                            CombinedColorPickerPopup(
+                                initial = specialColor,
+                                recents = editor.hostRecentSpecialColors,
+                                onDismiss = { setSwitcherIndex(null) },
+                                onPick = { picked ->
+                                    editor.updateToolConfig(armedTool, editor.toolConfig(armedTool).copy(colorOverride = picked))
+                                    editor.rememberSpecialColor(picked)
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                val activeInk = editor.toolbarColors.getOrNull(editor.activeColorIndex)
+                val defaultDots = editor.hostRecentColors.take(3)
+                defaultDots.forEachIndexed { i, color ->
+                    val isActive = color == activeInk
+                    Box {
+                        Swatch(
+                            color = color.toComposeColor(),
+                            active = isActive,
+                            drag = editor,
+                            ink = color,
+                            onClick = {
+                                if (isActive) {
+                                    setSwitcherIndex(i)
+                                } else {
+                                    editor.setSwatchColor(editor.activeColorIndex, color)
+                                    editor.rememberRecentColor(color)
+                                }
+                            },
+                        )
+                        if (switcherIndex == i) ColorSwitcherPopup(editor, editor.activeColorIndex) { setSwitcherIndex(null) }
+                    }
+                }
             }
         }
     }
@@ -270,7 +317,12 @@ private fun ToolButton(
 ) {
     if (icon == null) return
     val armed = editor.tool == tool
-    val configurable = tool.isStroke || tool == Tool.SHAPE || tool == Tool.ERASER || tool == Tool.SELECT || tool == Tool.LASSO || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.MARKUP || tool == Tool.TAPE || tool == Tool.INSERT_SPACE
+    val configurable = tool.isStroke || tool == Tool.SHAPE || tool == Tool.ERASER || tool == Tool.LASSO || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.MARKUP || tool == Tool.TAPE || tool == Tool.INSERT_SPACE
+    val penColor = if (tool.isStroke) {
+        val rgba = editor.toolConfig(tool).colorOverride
+            ?: editor.toolbarColors.getOrNull(editor.activeColorIndex)
+        rgba?.toComposeColor()
+    } else null
     Box {
         ToolbarIcon(
             icon,
@@ -278,6 +330,7 @@ private fun ToolButton(
             active = armed,
             hint = if (armed && configurable) stringResource(R.string.tip_tap_for_settings) else null,
             shortcut = PAGED_TOOL_KEYS[tool],
+            tintOverride = penColor,
         ) {
             if (armed && configurable) {
                 setConfigForTool(tool)
@@ -290,7 +343,6 @@ private fun ToolButton(
             when {
                 tool == Tool.SHAPE -> ShapeConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.ERASER -> EraserConfigPopup(editor) { setConfigForTool(null) }
-                tool == Tool.SELECT -> SelectConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.LASSO -> LassoConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.TEXT -> TextToolConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.TEXT_BOX -> TextBoxConfigPopup(editor) { setConfigForTool(null) }
@@ -309,7 +361,6 @@ private val PAGED_TOOL_KEYS = mapOf(
     Tool.CALLIGRAPHY to "C",
     Tool.HIGHLIGHTER to "H",
     Tool.ERASER to "E",
-    Tool.SELECT to "V",
     Tool.LASSO to "L",
     Tool.SHAPE to "S",
     Tool.TEXT to "T",
@@ -414,16 +465,19 @@ internal fun ToolbarIcon(
     enabled: Boolean = true,
     hint: String? = null,
     shortcut: String? = null,
+    tintOverride: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val bar = LocalBar.current
     val tint = when {
         !enabled -> palette.disabled.toComposeColor()
-        active -> palette.selectionForeground.toComposeColor()
+        tintOverride != null -> tintOverride
+        active -> palette.text.toComposeColor()
         else -> palette.textDim.toComposeColor()
     }
-    val circle = palette.selectionBackground.toComposeColor()
+    // Deeper neutral gray circle so the selected pen/tool stands out clearly without loud accent colour.
+    val circle = palette.text.toComposeColor().copy(alpha = if (palette.isDark) 0.28f else 0.20f)
     // As glass a button's own mark is the same bead the gliding one is.
     val bead = glassHere()
     // No ripple: the circle is the feedback, and a white flash over it reads as a glitch.

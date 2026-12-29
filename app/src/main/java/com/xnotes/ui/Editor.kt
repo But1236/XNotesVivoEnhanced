@@ -890,6 +890,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             it.armShapeConfig(settings.shapeConfig)
             it.toolbarColors = toolbarColors
             it.recentColors = settings.recentColors
+            it.recentSpecialColors = settings.recentSpecialColors
+            it.penSpecialSlots = settings.penSpecialSlots
+            it.penSpecialSlotIndex = settings.penSpecialSlotIndex
             it.toolbarColorCount = toolbarColorCount
             it.toolbarLayout = canvasToolbarLayout
             it.showMinimap(settings.canvasMinimap)
@@ -914,6 +917,22 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             it.onColorRemembered = { color ->
                 settings = settings.rememberColor(color)
                 it.recentColors = settings.recentColors
+            }
+            it.onSpecialColorRemembered = { color ->
+                settings = settings.rememberSpecialColor(color)
+                it.recentSpecialColors = settings.recentSpecialColors
+                settingsDirty = true
+            }
+            it.onSpecialSlotChanged = { tool, idx, color ->
+                settings = settings.withPenSpecialSlot(tool, idx, color, toolbarColors)
+                it.penSpecialSlots = settings.penSpecialSlots
+                it.penSpecialSlotIndex = settings.penSpecialSlotIndex
+                settingsDirty = true
+            }
+            it.onSpecialSlotSelected = { tool, idx ->
+                settings = settings.withPenSpecialSlotIndex(tool, idx)
+                it.penSpecialSlotIndex = settings.penSpecialSlotIndex
+                settingsDirty = true
             }
             it.onSay = { text -> say(text) }
             it.view.onTwoFingerTap = { dispatchTapGesture(preferences.twoFingerTap) }
@@ -2305,10 +2324,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Insert the clipboard's image at [at] (the current page when null), read off the main thread. */
     private fun pasteClipboardImage(at: com.xnotes.core.geometry.Pt?) {
-        val autoSelect = controller.configFor(Tool.SELECT).autoSelectAfterPasteImage
         autosaveScope.launch {
             val bytes = withContext(Dispatchers.IO) { com.xnotes.platform.SystemClipboard.imageBytes(appContext) }
-            if (bytes != null) insertImageAt(bytes, at, selectAfter = autoSelect)
+            if (bytes != null) insertImageAt(bytes, at, selectAfter = true)
             else message = appContext.getString(R.string.err_clipboard_no_image)
         }
     }
@@ -2759,7 +2777,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         state.document.dirty = true
         refreshContent()
         if (selectAfter) {
-            selectTool(Tool.SELECT)
+            selectTool(Tool.LASSO)
             controller.selectPlaced(index, listOf(item))
         }
         view.requestRender()
@@ -3196,7 +3214,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Apply preferences only the home screen reads, without the canvas refresh [applyPreferences] does. */
     fun applyHomePreferences(p: Preferences) {
         settings = settings.copy(prefs = p)
-        com.xnotes.platform.sync.SyncEngine.configure(p.syncDownloads == "auto", p.syncInterval, p.syncWifiOnly)
+        val effectiveInterval = if (p.syncAutoEnabled) p.syncInterval else 0
+        com.xnotes.platform.sync.SyncEngine.configure(p.syncDownloads == "auto", effectiveInterval, p.syncWifiOnly)
+        com.xnotes.platform.sync.MultiSyncManager.configure(p.syncAutoEnabled, p.syncDownloads == "auto", p.syncInterval, p.syncWifiOnly)
         cornerStyle = p.cornerStyle
         toolbarLook = p.toolbarLook
         glassLook = com.xnotes.ui.glass.GlassLook.of(p)
@@ -3246,6 +3266,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         canvas.armShapeConfig(settings.shapeConfig)
         canvas.toolbarColors = toolbarColors
         canvas.recentColors = settings.recentColors
+        canvas.recentSpecialColors = settings.recentSpecialColors
+        canvas.penSpecialSlots = settings.penSpecialSlots
+        canvas.penSpecialSlotIndex = settings.penSpecialSlotIndex
         canvas.toolbarColorCount = toolbarColorCount
         canvas.toolbarLayout = canvasToolbarLayout
         canvas.pickColor(activeColorIndex)
@@ -8051,23 +8074,81 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.shapeConfig = config
     }
 
+    /** Bumped whenever a tool config or recent colour list changes so Compose toolbars recompose immediately. */
+    private var toolColorRevision by androidx.compose.runtime.mutableIntStateOf(0)
+
     /** The live config for a stroke tool (read by its config popup). */
-    override fun toolConfig(tool: Tool): com.xnotes.core.tools.ToolConfig = controller.configFor(tool)
+    override fun toolConfig(tool: Tool): com.xnotes.core.tools.ToolConfig {
+        toolColorRevision // read state so Compose tracks tool config updates
+        return controller.configFor(tool)
+    }
 
     override val hostShapeConfig: ShapeConfig get() = shapeConfig
     override val hostToolbarColors: List<Rgba> get() = toolbarColors
     override val hostActiveColorIndex: Int get() = activeColorIndex
     override val hostRecentColors: List<Rgba> get() = recentColors
+    override val hostRecentSpecialColors: List<Rgba> get() = recentSpecialColors
+
+    override fun rememberRecentColor(color: Rgba) {
+        settings = settings.rememberColor(color)
+        settingsDirty = true
+        toolColorRevision++
+        infiniteOrNull?.recentColors = settings.recentColors
+    }
+
+    override fun rememberSpecialColor(color: Rgba) {
+        settings = settings.rememberSpecialColor(color)
+        settingsDirty = true
+        toolColorRevision++
+        infiniteOrNull?.recentSpecialColors = settings.recentSpecialColors
+    }
+
+    override fun specialSlotsFor(tool: Tool): List<Rgba> {
+        toolColorRevision
+        return settings.specialSlotsFor(tool, toolbarColors)
+    }
+
+    override fun specialSlotIndexFor(tool: Tool): Int {
+        toolColorRevision
+        return settings.specialSlotIndexFor(tool)
+    }
+
+    override fun setSpecialSlotColor(tool: Tool, slotIndex: Int, color: Rgba) {
+        settings = settings.withPenSpecialSlot(tool, slotIndex, color, toolbarColors)
+        settingsDirty = true
+        toolColorRevision++
+        infiniteOrNull?.penSpecialSlots = settings.penSpecialSlots
+        infiniteOrNull?.penSpecialSlotIndex = settings.penSpecialSlotIndex
+    }
+
+    override fun selectSpecialSlot(tool: Tool, slotIndex: Int) {
+        settings = settings.withPenSpecialSlotIndex(tool, slotIndex)
+        settingsDirty = true
+        toolColorRevision++
+        infiniteOrNull?.penSpecialSlotIndex = settings.penSpecialSlotIndex
+    }
     override val hostHasPdf: Boolean get() = hasPdf
     override val hostPaperColor: Rgba get() = currentPage?.let { state.paperColor(it) } ?: state.palette.paper
     override val hostZoom: Double get() = state.zoom
 
     override fun updateToolConfig(tool: Tool, config: com.xnotes.core.tools.ToolConfig) {
         controller.setToolConfig(tool, config.copy(rgba = controller.inkColor))
+        toolColorRevision++
     }
 
     /** The colours a picker offers as recent: the ones used, then the toolbar's own. */
-    val recentColors: List<Rgba> get() = recentsWith(settings.recentColors, toolbarColors)
+    val recentColors: List<Rgba>
+        get() {
+            toolColorRevision
+            return recentsWith(settings.recentColors, toolbarColors)
+        }
+
+    /** The colours offered as recent for per-pen special colour overrides. */
+    val recentSpecialColors: List<Rgba>
+        get() {
+            toolColorRevision
+            return recentsWith(settings.recentSpecialColors, toolbarColors)
+        }
 
     // --- history ---
 
@@ -9091,7 +9172,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             e.keyCode == android.view.KeyEvent.KEYCODE_C -> selectTool(Tool.CALLIGRAPHY)
             e.keyCode == android.view.KeyEvent.KEYCODE_H -> selectTool(Tool.HIGHLIGHTER)
             e.keyCode == android.view.KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)
-            e.keyCode == android.view.KeyEvent.KEYCODE_V -> selectTool(Tool.SELECT)
+            e.keyCode == android.view.KeyEvent.KEYCODE_V -> selectTool(Tool.LASSO)
             e.keyCode == android.view.KeyEvent.KEYCODE_L -> selectTool(Tool.LASSO)
             e.keyCode == android.view.KeyEvent.KEYCODE_S -> selectTool(Tool.SHAPE)
             e.keyCode == android.view.KeyEvent.KEYCODE_T -> selectTool(Tool.TEXT)
@@ -11356,7 +11437,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (pane == Pane.PRIMARY) {
             com.xnotes.platform.sync.SyncEngine.init(appContext)
             com.xnotes.platform.sync.SyncEngine.host = syncHost
-            settings.prefs.let { p -> com.xnotes.platform.sync.SyncEngine.configure(p.syncDownloads == "auto", p.syncInterval, p.syncWifiOnly) }
+            com.xnotes.platform.sync.MultiSyncManager.init(appContext) {
+                settings.browseRoot?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+            }
+            settings.prefs.let { p ->
+                val effectiveInterval = if (p.syncAutoEnabled) p.syncInterval else 0
+                com.xnotes.platform.sync.SyncEngine.configure(p.syncDownloads == "auto", effectiveInterval, p.syncWifiOnly)
+                com.xnotes.platform.sync.MultiSyncManager.configure(p.syncAutoEnabled, p.syncDownloads == "auto", p.syncInterval, p.syncWifiOnly)
+            }
         }
     }
 

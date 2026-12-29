@@ -284,6 +284,7 @@ class InfiniteInteraction(
     // A finger held still grabs the item under it, or opens the paste menu on empty canvas.
     private var longPressRunnable: Runnable? = null
     private var longPressAt = Pt.ZERO
+    private var longPressSlop = InteractionController.LONG_PRESS_SLOP
     private var longPressCandidate: CanvasItem? = null
     private var longPressLocked: CanvasItem? = null
 
@@ -433,7 +434,7 @@ class InfiniteInteraction(
      */
     fun labelTargetAt(vp: Pt, toolType: Int, selectedBefore: Set<CanvasItem>): Labelled? {
         val fingerPans = toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff
-        if (tool != Tool.SHAPE && tool != Tool.SELECT && !fingerPans) return null
+        if (tool != Tool.SHAPE && tool != Tool.LASSO && !fingerPans) return null
         if (tool == Tool.SHAPE && shapeConfig().placesCorners) return null
         val at = viewport.viewportToContent(vp)
         val reach = InteractionController.OUTLINE_GRAB / viewport.zoom
@@ -534,9 +535,9 @@ class InfiniteInteraction(
             // While something is selected, a press on it grabs it rather than inking through it,
             // and a finger may grab it even with finger-draw off. Both are the paged canvas's
             // rules; without them a selection could only be handled by a stylus.
-            onSelection && drawing -> Tool.SELECT
+            onSelection && drawing -> Tool.LASSO
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff &&
-                onSelection -> Tool.SELECT
+                onSelection -> Tool.LASSO
             toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff -> Tool.PAN
             else -> tool
         }
@@ -544,7 +545,7 @@ class InfiniteInteraction(
         // which is what makes an empty tap put the chrome away.
         panMayDismiss = false
         strokeDismissedSelection = false
-        if (!onSelection && effective != Tool.SELECT && effective != Tool.LASSO) {
+        if (!onSelection && effective != Tool.LASSO) {
             if (effective == Tool.PAN) {
                 panMayDismiss = hasSelection()
             } else {
@@ -552,8 +553,6 @@ class InfiniteInteraction(
                 clearSelection()
             }
         }
-
-        armLongPress(Pt(vx, vy), onSelection, toolType == MotionEvent.TOOL_TYPE_FINGER)
 
         // A draft only lives through Free polygon presses; anything else that draws or edits ends it.
         val placing = effective == Tool.SHAPE && shapeConfig().placesCorners
@@ -565,11 +564,11 @@ class InfiniteInteraction(
             placing -> beginPolygonTap(vx, vy)
             effective == Tool.SHAPE && shapeConfig().connector != null -> beginConnector(vx, vy)
             effective == Tool.SHAPE -> beginShape(vx, vy)
-            effective == Tool.SELECT -> beginSelect(vx, vy)
             effective == Tool.LASSO -> beginLasso(vx, vy)
             effective == Tool.TAPE -> beginTape(vx, vy)
             else -> beginPan(vx, vy, fromPenButton = buttonTool == Tool.PAN)
         }
+        armLongPress(Pt(vx, vy), onSelection, toolType == MotionEvent.TOOL_TYPE_FINGER)
     }
 
     // --- long press: grab an item, or the paste menu on empty canvas ---
@@ -583,22 +582,24 @@ class InfiniteInteraction(
      */
     private fun armLongPress(at: Pt, onSelection: Boolean, isFinger: Boolean) {
         cancelLongPress()
-        val stylusLassoMenu = !isFinger && tool == Tool.LASSO && !configFor(Tool.LASSO).lassoScreenshotMode
+        val stylusLassoMenu = !isFinger && tool == Tool.LASSO && mode == CanvasPointerMode.LASSO
         if ((!isFinger && !stylusLassoMenu) || onSelection) return
         if (stylusLassoMenu) {
             longPressLocked = null
             longPressCandidate = null
             longPressAt = at
+            longPressSlop = InteractionController.STYLUS_LONG_PRESS_SLOP
             val r = Runnable { triggerLongPress() }
             longPressRunnable = r
-            handler.postDelayed(r, InteractionController.LONG_PRESS_MS)
+            handler.postDelayed(r, InteractionController.STYLUS_LASSO_LONG_PRESS_MS)
             return
         }
+        longPressSlop = InteractionController.LONG_PRESS_SLOP
         val hit = itemAt(viewport.viewportToContent(at))
         // The eraser is the one tool a grab would fight with, so it is the one that leaves an item
         // alone. Everything else hands it over, which is what makes a held finger pick something up
         // without having to reach for the selection tool first.
-        val grabbable = tool.isStroke || tool == Tool.PAN || tool == Tool.SELECT ||
+        val grabbable = tool.isStroke || tool == Tool.PAN || tool == Tool.LASSO ||
             tool == Tool.LASSO || tool == Tool.SHAPE
         // A locked item cannot be picked up, so a held finger offers to release it instead. That is
         // the only way back: it is out of reach of the band, the lasso and every tap. The offer
@@ -634,6 +635,9 @@ class InfiniteInteraction(
         if (mode == CanvasPointerMode.SHAPE) abandonShape()
         if (mode == CanvasPointerMode.TAPE) abandonTape()
         if (mode == CanvasPointerMode.CONNECT) abandonConnector()
+        lassoPoints.clear()
+        bandRect = null
+        onSelectionChanged()
         mode = CanvasPointerMode.IDLE
         panMayDismiss = false
         if (candidate != null) {
@@ -652,10 +656,10 @@ class InfiniteInteraction(
      */
     private fun grabItem(item: CanvasItem) {
         val sel = selection() ?: return
-        if (tool != Tool.SELECT) {
+        if (tool != Tool.LASSO) {
             longPressPrevTool = tool
-            tool = Tool.SELECT
-            onToolChanged(Tool.SELECT)
+            tool = Tool.LASSO
+            onToolChanged(Tool.LASSO)
         }
         sel.select(listOf(item))
         setInteractive(false, false)
@@ -664,6 +668,8 @@ class InfiniteInteraction(
     }
 
     private fun handlePointerDown(e: MotionEvent) {
+        // A stylus lasso gesture (including its long-press menu) ignores an incidental resting palm.
+        if (mode == CanvasPointerMode.LASSO && drawingIsStylus) return
         cancelLongPress() // a second finger is a pinch, never a held press
         // A stylus stroke ignores an incidental palm or second finger; a finger stroke yields to a
         // pinch, since two fingers can only mean a zoom.
@@ -680,10 +686,11 @@ class InfiniteInteraction(
     }
 
     private fun handleMove(e: MotionEvent) {
-        // A finger that wanders is panning or drawing, not holding still for the menu.
+        // A pointer that wanders is panning or drawing, not holding still for the menu.
         if (longPressRunnable != null) {
-            val moved = Pt(e.getX(0).toDouble(), e.getY(0).toDouble()).distanceTo(longPressAt)
-            if (moved > InteractionController.LONG_PRESS_SLOP) cancelLongPress()
+            val idx = e.findPointerIndex(drawingPointerId).coerceAtLeast(0)
+            val moved = Pt(e.getX(idx).toDouble(), e.getY(idx).toDouble()).distanceTo(longPressAt)
+            if (moved > longPressSlop) cancelLongPress()
         }
         when (mode) {
             CanvasPointerMode.PAN -> extendPan(e.getX(0).toDouble(), e.getY(0).toDouble())
@@ -1218,14 +1225,18 @@ class InfiniteInteraction(
     private fun endLasso() {
         val sel = selection()
         val lassoCfg = configFor(Tool.LASSO)
-        if (sel != null && lassoPoints.size >= 3) {
-            val bounds = Rect.bounding(lassoPoints)
-            val members = SelectionMath.lassoMembers(itemsIn(bounds), lassoPoints.toList())
-                .let { list -> if (lassoCfg.lassoSelectImages) list else list.filter { it !is ImageItem } }
-            sel.select(members)
-            if (members.isNotEmpty() && lassoCfg.switchToSelectAfterLasso && tool == Tool.LASSO) {
-                tool = Tool.SELECT
-                onToolChanged(tool)
+        val isTap = lassoPoints.size < 3 ||
+            lassoPoints.maxOf { it.distanceTo(lassoOrigin) } * viewport.zoom <= InteractionController.TAP_SLOP
+        if (sel != null) {
+            if (isTap) {
+                // Merged Select behavior: a single tap picks the topmost item under the press.
+                val hit = itemAt(lassoOrigin)?.takeIf { !it.locked && (lassoCfg.lassoSelectImages || it !is ImageItem) }
+                if (hit != null) sel.select(listOf(hit)) else sel.clear()
+            } else {
+                val bounds = Rect.bounding(lassoPoints)
+                val members = SelectionMath.lassoMembers(itemsIn(bounds), lassoPoints.toList())
+                    .let { list -> if (lassoCfg.lassoSelectImages) list else list.filter { it !is ImageItem } }
+                sel.select(members)
             }
         }
         lassoPoints.clear()

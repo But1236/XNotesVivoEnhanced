@@ -1024,6 +1024,9 @@ private fun deviceGroups(s: PrefsState): List<PrefGroup> {
 private fun syncGroups(s: PrefsState): List<PrefGroup> {
     val p = s.prefs
     val sync by SyncEngine.state.collectAsState()
+    val davAccounts by com.xnotes.platform.sync.MultiSyncManager.accounts.collectAsState()
+    var editingDav by remember { mutableStateOf<com.xnotes.platform.sync.WebDavAccount?>(null) }
+    var addingDav by remember { mutableStateOf(false) }
     val dim = LocalPalette.current.textDim.toComposeColor()
     val downloads = listOf(
         "open" to stringResource(R.string.sync_download_open),
@@ -1031,45 +1034,239 @@ private fun syncGroups(s: PrefsState): List<PrefGroup> {
     )
     val intervals = Preferences.SYNC_INTERVALS.map { it to intervalLabel(it) }
     val state = stateView(sync)
+
+    if (addingDav || editingDav != null) {
+        WebDavAccountDialog(
+            initial = editingDav,
+            onDismiss = { addingDav = false; editingDav = null },
+            onSave = { acc ->
+                if (editingDav != null) com.xnotes.platform.sync.MultiSyncManager.updateAccount(acc)
+                else com.xnotes.platform.sync.MultiSyncManager.addAccount(acc)
+                addingDav = false
+                editingDav = null
+            },
+            onDelete = editingDav?.let { target ->
+                {
+                    com.xnotes.platform.sync.MultiSyncManager.deleteAccount(target.id)
+                    editingDav = null
+                }
+            },
+        )
+    }
+
+    val ctx = LocalContext.current
+    var confirmDisconnectDrive by remember { mutableStateOf(false) }
+
+    if (confirmDisconnectDrive) {
+        SheetDialog(
+            title = stringResource(R.string.sync_disconnect_title),
+            onDismiss = { confirmDisconnectDrive = false },
+            text = stringResource(R.string.sync_disconnect_body),
+            foot = {
+                ConfirmButtons(stringResource(R.string.sync_disconnect), { confirmDisconnectDrive = false }, ButtonKind.DESTROY) {
+                    confirmDisconnectDrive = false
+                    SyncEngine.disconnect()
+                }
+            },
+        )
+    }
+
     return listOf(
+        // Group 1: Google Drive (standalone)
         PrefGroup(
             buildList {
-                add(PrefItem(stringResource(R.string.sync_account), stringResource(R.string.sync_drive)) { AccountRow(sync) })
-                if (sync.connected) {
+                val driveSubtitle = when {
+                    sync.connected -> "${sync.email} · ${stringResource(R.string.pref_drive_folder_value)}"
+                    sync.status == SyncEngine.Status.SIGNING_IN -> stringResource(R.string.sync_signing_in)
+                    else -> stringResource(R.string.sync_drive)
+                }
+                val driveAction = when {
+                    sync.connected -> stringResource(R.string.sync_disconnect)
+                    sync.status == SyncEngine.Status.SIGNING_IN -> stringResource(R.string.cancel)
+                    else -> stringResource(R.string.pref_connect)
+                }
+                val onDriveClick: () -> Unit = {
+                    when {
+                        sync.connected -> confirmDisconnectDrive = true
+                        sync.status == SyncEngine.Status.SIGNING_IN -> SyncEngine.cancelSignIn()
+                        SyncEngine.configured -> SyncEngine.connect { url -> if (!openSignIn(ctx, url)) SyncEngine.cancelSignIn() }
+                    }
+                }
+                add(
+                    PrefItem("Google Drive", driveSubtitle) {
+                        PrefRow(onClick = onDriveClick) {
+                            PrefLabel("Google Drive", driveSubtitle, modifier = Modifier.weight(1f))
+                            Text(
+                                driveAction,
+                                color = if (sync.connected) LocalPalette.current.danger.toComposeColor() else LocalPalette.current.accent.toComposeColor(),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
+                    },
+                )
+            },
+            caption = "Google Drive",
+        ),
+        // Group 2: WebDAV clouds (separate from Google Drive!)
+        PrefGroup(
+            buildList {
+                for (acc in davAccounts) {
                     add(
-                        controlItem(stringResource(R.string.pref_drive_folder), stringResource(R.string.pref_drive_folder_desc)) {
-                            Text(stringResource(R.string.pref_drive_folder_value), color = dim, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(end = 6.dp))
+                        PrefItem(acc.name, acc.cleanServerUrl) {
+                            PrefRow(onClick = { editingDav = acc }) {
+                                PrefLabel(acc.name, "${acc.cleanServerUrl}/${acc.cleanRemotePath}".trimEnd('/'), modifier = Modifier.weight(1f))
+                                Text(
+                                    stringResource(R.string.pref_webdav_edit),
+                                    color = LocalPalette.current.accent.toComposeColor(),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                )
+                            }
                         },
                     )
                 }
+                add(
+                    PrefItem(stringResource(R.string.pref_webdav_add)) {
+                        PrefRow(onClick = { addingDav = true }) {
+                            Icon(XnotesIcons.plus, null, tint = LocalPalette.current.accent.toComposeColor(), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.pref_webdav_add), color = LocalPalette.current.accent.toComposeColor(), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                    },
+                )
             },
+            caption = stringResource(R.string.pref_webdav_section),
+            info = stringResource(R.string.pref_webdav_info),
         ),
+        // Group 3: Global device sync preference — ONLY Wi-Fi only!
         PrefGroup(
             listOf(
-                choiceItem(stringResource(R.string.sync_download_label), downloads, p.syncDownloads, info = stringResource(R.string.pref_sync_download_info)) {
-                    s.updateHome(p.copy(syncDownloads = it))
-                    if (it == "auto") SyncEngine.check()
-                },
-                choiceItem(stringResource(R.string.sync_interval), intervals, p.syncInterval) { s.updateHome(p.copy(syncInterval = it)) },
                 switchItem(stringResource(R.string.sync_wifi_only), p.syncWifiOnly, stringResource(R.string.pref_wifi_only_desc)) {
                     s.updateHome(p.copy(syncWifiOnly = it))
                 },
             ),
             caption = stringResource(R.string.pref_on_this_device),
-            info = stringResource(R.string.pref_on_this_device_info),
-        ),
-        PrefGroup(
-            listOf(
-                navItem(
-                    stringResource(R.string.pref_sync_page),
-                    // Signed out, the Sync page's state would read Up to date over nothing.
-                    if (sync.connected) state.text else stringResource(R.string.sync_lead),
-                    icon = (if (sync.connected) state.icon else null) ?: XnotesIcons.sync,
-                ) { s.onOpenSync() },
-            ),
-            caption = stringResource(R.string.pref_status),
         ),
     )
+}
+
+@Composable
+private fun WebDavAccountDialog(
+    initial: com.xnotes.platform.sync.WebDavAccount?,
+    onDismiss: () -> Unit,
+    onSave: (com.xnotes.platform.sync.WebDavAccount) -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    val palette = LocalPalette.current
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var serverUrl by remember { mutableStateOf(initial?.serverUrl.orEmpty()) }
+    var username by remember { mutableStateOf(initial?.username.orEmpty()) }
+    var password by remember { mutableStateOf(initial?.password.orEmpty()) }
+    var remotePath by remember { mutableStateOf(initial?.remotePath ?: "xnotes") }
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    val buildAccount = {
+        com.xnotes.platform.sync.WebDavAccount(
+            id = initial?.id ?: java.util.UUID.randomUUID().toString().take(12),
+            name = name.trim(),
+            serverUrl = serverUrl.trim(),
+            username = username.trim(),
+            password = password,
+            remotePath = remotePath.trim().ifEmpty { "xnotes" },
+            enabled = true,
+        )
+    }
+
+    SheetDialog(
+        title = stringResource(if (initial == null) R.string.pref_webdav_add else R.string.pref_webdav_edit),
+        onDismiss = onDismiss,
+        foot = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onDelete != null) {
+                    OutlineButton(null, stringResource(R.string.delete)) { onDelete() }
+                }
+                Spacer(Modifier.weight(1f))
+                OutlineButton(null, stringResource(R.string.pref_webdav_test), enabled = !testing && serverUrl.isNotBlank()) {
+                    testing = true
+                    testStatus = null
+                    val acc = buildAccount()
+                    com.xnotes.platform.sync.MultiSyncManager.testAccount(acc) { res ->
+                        testing = false
+                        testStatus = res.fold(
+                            onSuccess = { "✓ $it" },
+                            onFailure = { "✗ ${it.message ?: it.javaClass.simpleName}" },
+                        )
+                    }
+                }
+                FilledButton(
+                    null,
+                    stringResource(R.string.save),
+                    enabled = name.isNotBlank() && serverUrl.isNotBlank(),
+                ) { onSave(buildAccount()) }
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (initial == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (preset in com.xnotes.platform.sync.WebDavAccount.PRESETS) {
+                        OutlineButton(null, preset.label) {
+                            name = preset.label
+                            serverUrl = preset.serverUrl
+                            remotePath = preset.remotePath
+                        }
+                    }
+                }
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.pref_webdav_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                label = { Text(stringResource(R.string.pref_webdav_url)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text(stringResource(R.string.pref_webdav_user)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(stringResource(R.string.pref_webdav_pass)) },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = remotePath,
+                onValueChange = { remotePath = it },
+                label = { Text(stringResource(R.string.pref_webdav_path)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (testStatus != null) {
+                Text(
+                    text = testStatus!!,
+                    color = if (testStatus!!.startsWith("✓")) androidx.compose.ui.graphics.Color(0xFF34C759) else androidx.compose.ui.graphics.Color(0xFFD32F2F),
+                    fontSize = 12.sp,
+                )
+            } else if (testing) {
+                Text(stringResource(R.string.pref_webdav_testing), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
+            }
+        }
+    }
 }
 
 /** The Google account sync uses, with a way out; signed out, a way in, as the Sync page offers. */

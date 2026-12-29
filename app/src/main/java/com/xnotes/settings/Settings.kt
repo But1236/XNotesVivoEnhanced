@@ -65,6 +65,12 @@ data class Settings(
     /** The tool armed when the app was last paused, re-armed on the next launch. */
     val lastTool: Tool = Tool.DEFAULT,
     val recentColors: List<Rgba> = emptyList(),
+    /** Recent colours picked as per-pen special colour overrides. */
+    val recentSpecialColors: List<Rgba> = emptyList(),
+    /** Per-pen fixed 3 special colour slots (colour 1, 2, 3), edited in-place. */
+    val penSpecialSlots: Map<Tool, List<Rgba>> = emptyMap(),
+    /** Currently selected slot index (0..2) for each pen's 3 special colour slots. */
+    val penSpecialSlotIndex: Map<Tool, Int> = emptyMap(),
     /** The colour circles of each [SwatchRole] the user recoloured; the rest keep their defaults. */
     val swatches: Map<SwatchRole, List<Rgba>> = emptyMap(),
     /** Persisted SAF tree URI for the in-app file explorer's root folder, or null. */
@@ -116,6 +122,39 @@ data class Settings(
     fun rememberColor(c: Rgba): Settings =
         copy(recentColors = (listOf(c) + recentColors.filter { it != c }).take(24))
 
+    /** Push a colour to the front of recent special (per-pen) colours, de-duped, capped at 24. */
+    fun rememberSpecialColor(c: Rgba): Settings =
+        copy(recentSpecialColors = (listOf(c) + recentSpecialColors.filter { it != c }).take(24))
+
+    /** The 3 fixed special colour slots for [tool], falling back to the given defaults. */
+    fun specialSlotsFor(tool: Tool, defaults: List<Rgba>): List<Rgba> {
+        val stored = penSpecialSlots[tool]
+        if (stored != null && stored.size == 3) return stored
+        return listOf(
+            defaults.getOrElse(0) { Rgba(229, 57, 53) },
+            defaults.getOrElse(1) { Rgba(30, 136, 229) },
+            defaults.getOrElse(2) { Rgba(67, 160, 71) },
+        )
+    }
+
+    /** Currently selected special slot index (0..2) for [tool]. */
+    fun specialSlotIndexFor(tool: Tool): Int = (penSpecialSlotIndex[tool] ?: 0).coerceIn(0, 2)
+
+    /** Update slot [slotIndex] of [tool] in-place without disturbing the other two slots. */
+    fun withPenSpecialSlot(tool: Tool, slotIndex: Int, color: Rgba, defaults: List<Rgba>): Settings {
+        val i = slotIndex.coerceIn(0, 2)
+        val slots = specialSlotsFor(tool, defaults).toMutableList()
+        slots[i] = color
+        return copy(
+            penSpecialSlots = penSpecialSlots + (tool to slots),
+            penSpecialSlotIndex = penSpecialSlotIndex + (tool to i),
+        )
+    }
+
+    /** Record which special slot index (0..2) is currently selected for [tool]. */
+    fun withPenSpecialSlotIndex(tool: Tool, slotIndex: Int): Settings =
+        copy(penSpecialSlotIndex = penSpecialSlotIndex + (tool to slotIndex.coerceIn(0, 2)))
+
     fun swatchesFor(role: SwatchRole): List<Rgba> = swatches[role] ?: role.defaults
 
     fun withSwatch(role: SwatchRole, index: Int, color: Rgba): Settings {
@@ -141,6 +180,17 @@ data class Settings(
             .put("active_color", activeColor)
             .put("last_tool", lastTool.id)
             .put("recent_colors", JSONArray().apply { recentColors.forEach { put(rgbaArr(it)) } })
+            .put("recent_special_colors", JSONArray().apply { recentSpecialColors.forEach { put(rgbaArr(it)) } })
+            .apply {
+                if (penSpecialSlots.isNotEmpty()) put("pen_special_slots", JSONObject().apply {
+                    penSpecialSlots.forEach { (tool, colors) ->
+                        put(tool.id, JSONArray().apply { colors.forEach { put(rgbaArr(it)) } })
+                    }
+                })
+                if (penSpecialSlotIndex.isNotEmpty()) put("pen_special_slot_index", JSONObject().apply {
+                    penSpecialSlotIndex.forEach { (tool, idx) -> put(tool.id, idx) }
+                })
+            }
             .apply {
                 if (swatches.isNotEmpty()) put("swatches", JSONObject().apply {
                     swatches.forEach { (role, colors) -> put(role.id, JSONArray().apply { colors.forEach { put(rgbaArr(it)) } }) }
@@ -203,6 +253,24 @@ data class Settings(
                 lastTool = Tool.fromId(o.optString("last_tool", ""))
                     ?.takeIf { it in Tool.wheelOrder } ?: Tool.DEFAULT,
                 recentColors = rgbaList(o.optJSONArray("recent_colors")).take(24),
+                recentSpecialColors = rgbaList(o.optJSONArray("recent_special_colors")).take(24),
+                penSpecialSlots = o.optJSONObject("pen_special_slots")?.let { obj ->
+                    buildMap {
+                        obj.keys().forEach { id ->
+                            val tool = Tool.fromId(id) ?: return@forEach
+                            val list = rgbaList(obj.optJSONArray(id))
+                            if (list.size == 3) put(tool, list)
+                        }
+                    }
+                } ?: emptyMap(),
+                penSpecialSlotIndex = o.optJSONObject("pen_special_slot_index")?.let { obj ->
+                    buildMap {
+                        obj.keys().forEach { id ->
+                            val tool = Tool.fromId(id) ?: return@forEach
+                            put(tool, obj.optInt(id, 0).coerceIn(0, 2))
+                        }
+                    }
+                } ?: emptyMap(),
                 swatches = swatches(o.optJSONObject("swatches")),
                 browseRoot = o.optString("browse_root", "").ifEmpty { null },
                 startOnHome = o.optBoolean("start_on_home", true),
@@ -456,6 +524,8 @@ data class Settings(
             .put("switch_to_select_after_lasso", c.switchToSelectAfterLasso)
             .put("lasso_select_images", c.lassoSelectImages)
             .put("auto_select_after_paste_image", c.autoSelectAfterPasteImage)
+            .put("insert_space_keep_page_length", c.insertSpaceKeepPageLength)
+            .put("insert_space_cover_mode", c.insertSpaceCoverMode)
             .put("straight_line", c.straightLine)
             .put("scale", c.scale)
             .put("highlighter_alpha", c.highlighterAlpha)
@@ -499,6 +569,8 @@ data class Settings(
                 switchToSelectAfterLasso = o.optBoolean("switch_to_select_after_lasso", d.switchToSelectAfterLasso),
                 lassoSelectImages = o.optBoolean("lasso_select_images", d.lassoSelectImages),
                 autoSelectAfterPasteImage = o.optBoolean("auto_select_after_paste_image", d.autoSelectAfterPasteImage),
+                insertSpaceKeepPageLength = o.optBoolean("insert_space_keep_page_length", d.insertSpaceKeepPageLength),
+                insertSpaceCoverMode = o.optBoolean("insert_space_cover_mode", d.insertSpaceCoverMode),
                 straightLine = o.optBoolean("straight_line", d.straightLine),
                 scale = o.optBoolean("scale", d.scale),
                 highlighterAlpha = o.optDouble("highlighter_alpha", d.highlighterAlpha),

@@ -1,6 +1,7 @@
 package com.xnotes.ui
 
 import com.xnotes.ui.glass.glass
+import com.xnotes.ui.theme.ColorMath
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -177,17 +179,18 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
         MenuCard(buildList<MenuGroup> {
             add {
                 StrokePreview(tool, current().copy(rgba = ink), editor, Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp))
-                // "Default" follows the toolbar's active ink colour; a colour picked here pins the tool to it.
-                MenuRow(stringResource(R.string.caption_colour)) {
-                    ColorOrNone(
-                        stringResource(R.string.default_choice),
-                        colorOverride,
-                        suggested = active ?: LocalPalette.current.text,
-                        onChange = { colorOverride = it; emit() },
-                    ) { d, p ->
-                        ColorPickerPopup(initial = colorOverride ?: active, recents = editor.hostRecentColors, onDismiss = d, onPick = p)
-                    }
-                }
+                // "特殊" pins this pen to its own colour with quick dots, Hue slider, and combined picker;
+                // "默认" follows the toolbar's ink colour and shows only the 3 recent default colours.
+                PenColorSection(
+                    editor = editor,
+                    tool = tool,
+                    colorOverride = colorOverride,
+                    active = active,
+                    onChangeOverride = { next ->
+                        colorOverride = next
+                        emit()
+                    },
+                )
             }
             add {
                 WidthSlider(stringResource(R.string.caption_width), width.toDouble(), ToolConversions.widthStops(range)) { width = it.toFloat(); emit() }
@@ -240,6 +243,220 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
             add { MenuSwitch(stringResource(R.string.caption_scale), scale) { scale = it; emit() } }
         })
     }
+}
+
+/**
+ * Pen colour controls:
+ * - Header row: "颜色" + segmented toggle "特殊 | 默认"
+ * - "特殊": rounded-rect with 3 fixed per-pen slots (colour 1/2/3, edited in-place) + Black + White
+ *   + eyedropper + "更多颜色" (opens CombinedColorPickerPopup), plus a horizontal rainbow Hue slider below.
+ * - "默认": 3 fixed default slots (colour 1/2/3, click to switch).
+ * Picking any slot or editing a colour pushes it to the toolbar's corresponding recent-3 list.
+ */
+@Composable
+private fun PenColorSection(
+    editor: ToolPopupHost,
+    tool: Tool,
+    colorOverride: Rgba?,
+    active: Rgba?,
+    onChangeOverride: (Rgba?) -> Unit,
+) {
+    val palette = LocalPalette.current
+    val isSpecial = colorOverride != null
+    val specialSlots = editor.specialSlotsFor(tool)
+    var selectedSlot by remember(tool) { mutableStateOf(editor.specialSlotIndexFor(tool)) }
+    val slotColor = specialSlots.getOrElse(selectedSlot) { active ?: Rgba(0, 0, 0) }
+    var lastSpecial by remember(tool) { mutableStateOf(colorOverride ?: slotColor) }
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    val hueState = remember { mutableStateOf(ColorMath.rgbToHsv(lastSpecial)[0]) }
+    val currentSpecial = colorOverride ?: lastSpecial
+
+    // Keep hue knob synced when a new colour with defined hue is selected.
+    androidx.compose.runtime.LaunchedEffect(currentSpecial) {
+        val hsv = ColorMath.rgbToHsv(currentSpecial)
+        if (hsv[1] > 1e-4 && hsv[2] > 1e-4) hueState.value = hsv[0]
+    }
+
+    fun applyToActiveSlot(next: Rgba, remember: Boolean = true) {
+        lastSpecial = next
+        editor.setSpecialSlotColor(tool, selectedSlot, next)
+        onChangeOverride(next)
+        if (remember) editor.rememberSpecialColor(next)
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.caption_colour),
+                color = palette.text.toComposeColor(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Box(Modifier.width(96.dp)) {
+                PanelSegmented(
+                    options = listOf(stringResource(R.string.colour_special), stringResource(R.string.default_choice)),
+                    selected = if (isSpecial) 0 else 1,
+                    onSelect = { idx ->
+                        if (idx == 0) {
+                            if (colorOverride == null) {
+                                val target = editor.specialSlotsFor(tool).getOrElse(selectedSlot) { lastSpecial }
+                                lastSpecial = target
+                                onChangeOverride(target)
+                                editor.rememberSpecialColor(target)
+                            }
+                        } else {
+                            if (colorOverride != null) lastSpecial = colorOverride
+                            onChangeOverride(null)
+                        }
+                    },
+                    height = 24.dp,
+                    sunken = true,
+                )
+            }
+        }
+
+        if (isSpecial) {
+            val black = Rgba(0, 0, 0)
+            val white = Rgba(255, 255, 255)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val recentsShape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier
+                        .clip(recentsShape)
+                        .background(palette.text.toComposeColor().copy(alpha = if (palette.isDark) 0.08f else 0.04f))
+                        .border(0.8.dp, palette.border.toComposeColor(), recentsShape)
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    specialSlots.forEachIndexed { idx, c ->
+                        MiniColorDot(c, selected = idx == selectedSlot) {
+                            selectedSlot = idx
+                            editor.selectSpecialSlot(tool, idx)
+                            lastSpecial = c
+                            onChangeOverride(c)
+                            // Switching slots also counts as a colour update for the toolbar's recent 3.
+                            editor.rememberSpecialColor(c)
+                        }
+                    }
+                }
+                MiniColorDot(black, selected = black == colorOverride) {
+                    applyToActiveSlot(black)
+                }
+                MiniColorDot(white, selected = white == colorOverride) {
+                    applyToActiveSlot(white)
+                }
+                Spacer(Modifier.weight(1f))
+                if (LocalEyedropper.current) {
+                    val eyedropperLabel = stringResource(R.string.eyedropper)
+                    Tooltip(eyedropperLabel) {
+                        Box(
+                            Modifier
+                                .size(25.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.text.toComposeColor().copy(alpha = if (palette.isDark) 0.12f else 0.06f))
+                                .border(0.8.dp, palette.border.toComposeColor(), RoundedCornerShape(8.dp))
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                    Eyedropper.arm { picked -> applyToActiveSlot(picked) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                XnotesIcons.eyedropper,
+                                eyedropperLabel,
+                                tint = palette.textDim.toComposeColor(),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+                Box {
+                    val btnShape = RoundedCornerShape(8.dp)
+                    Box(
+                        Modifier
+                            .clip(btnShape)
+                            .background(palette.text.toComposeColor().copy(alpha = if (palette.isDark) 0.14f else 0.08f))
+                            .border(0.8.dp, palette.border.toComposeColor(), btnShape)
+                            .clickable { pickerOpen = true }
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.colour_more),
+                            color = palette.text.toComposeColor(),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    if (pickerOpen) {
+                        CombinedColorPickerPopup(
+                            initial = currentSpecial,
+                            recents = editor.hostRecentSpecialColors,
+                            onDismiss = { pickerOpen = false },
+                            onPick = { picked -> applyToActiveSlot(picked) },
+                        )
+                    }
+                }
+            }
+            HueSliderBar(
+                hue = hueState.value,
+                onHue = { h ->
+                    hueState.value = h
+                    val curHsv = ColorMath.rgbToHsv(currentSpecial)
+                    // If the pen is pure grey/black/white, snap to full sat/val so dragging Hue shows colour immediately.
+                    val s = if (curHsv[1] < 0.08) 1.0 else curHsv[1]
+                    val v = if (curHsv[2] < 0.12) 1.0 else curHsv[2]
+                    val next = ColorMath.hsvToRgb(h, s, v)
+                    applyToActiveSlot(next, remember = false)
+                },
+                onCommit = { editor.rememberSpecialColor(lastSpecial) },
+                height = 22.dp,
+                trackThickness = 10.dp,
+                knobRadius = 9.dp,
+            )
+        } else {
+            val defaultSlots = editor.hostToolbarColors.take(3)
+            val recentsShape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier
+                    .clip(recentsShape)
+                    .background(palette.text.toComposeColor().copy(alpha = if (palette.isDark) 0.08f else 0.04f))
+                    .border(0.8.dp, palette.border.toComposeColor(), recentsShape)
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                defaultSlots.forEachIndexed { idx, c ->
+                    MiniColorDot(c, selected = idx == editor.hostActiveColorIndex) {
+                        editor.setSwatchColor(idx, c)
+                        editor.rememberRecentColor(c)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniColorDot(color: Rgba, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val base = Modifier.size(22.dp).clip(CircleShape).clickable(onClick = onClick)
+    Box(
+        if (selected) base.border(1.8.dp, palette.text.toComposeColor(), CircleShape).padding(3.dp).background(color.toComposeColor(), CircleShape)
+        else base.background(color.toComposeColor()).border(0.8.dp, palette.border.toComposeColor(), CircleShape),
+    )
 }
 
 /** One side of a custom page in millimetres; only a value inside the settable range reaches [onChange]. */
@@ -407,47 +624,22 @@ fun EraserConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
     }
 }
 
-/** Select-tool configuration popup: switch back & auto-select pasted images. */
-@Composable
-fun SelectConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
-    val base = remember { editor.toolConfig(Tool.SELECT) }
-    var switchBack by remember { mutableStateOf(base.switchBackAfterSelect) }
-    var autoSelectAfterPaste by remember { mutableStateOf(base.autoSelectAfterPasteImage) }
-
-    fun emit() = editor.updateToolConfig(
-        Tool.SELECT,
-        base.copy(
-            switchBackAfterSelect = switchBack,
-            autoSelectAfterPasteImage = autoSelectAfterPaste,
-        ),
-    )
-
-    ToolMenu(stringResource(R.string.title_select), onDismiss) {
-        // Re-arm the previous pen/highlighter once a selection action (move, resize, delete,
-        // cut, copy, duplicate) finishes, so a quick edit doesn't strand you in select.
-        MenuCard(buildList<MenuGroup> {
-            add { MenuSwitch(stringResource(R.string.caption_switch_back), switchBack) { switchBack = it; emit() } }
-            add { MenuSwitch(stringResource(R.string.caption_auto_select_after_paste), autoSelectAfterPaste) { autoSelectAfterPaste = it; emit() } }
-        })
-    }
-}
-
-/** Lasso-tool configuration popup: freehand/rect mode, screenshot lasso, switch to select, select images. */
+/** Merged Lasso + Select configuration popup: freehand/rect mode, screenshot lasso, select images, switch back. */
 @Composable
 fun LassoConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
     val base = remember { editor.toolConfig(Tool.LASSO) }
     var rectMode by remember { mutableStateOf(base.lassoRectMode) }
     var screenshotMode by remember { mutableStateOf(base.lassoScreenshotMode) }
-    var switchToSelect by remember { mutableStateOf(base.switchToSelectAfterLasso) }
     var selectImages by remember { mutableStateOf(base.lassoSelectImages) }
+    var switchBack by remember { mutableStateOf(base.switchBackAfterSelect) }
 
     fun emit() = editor.updateToolConfig(
         Tool.LASSO,
         base.copy(
             lassoRectMode = rectMode,
             lassoScreenshotMode = screenshotMode,
-            switchToSelectAfterLasso = switchToSelect,
             lassoSelectImages = selectImages,
+            switchBackAfterSelect = switchBack,
         ),
     )
 
@@ -465,8 +657,8 @@ fun LassoConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
         })
         MenuCard(buildList<MenuGroup> {
             add { MenuSwitch(stringResource(R.string.lasso_screenshot_mode), screenshotMode) { screenshotMode = it; emit() } }
-            add { MenuSwitch(stringResource(R.string.lasso_switch_to_select), switchToSelect) { switchToSelect = it; emit() } }
             add { MenuSwitch(stringResource(R.string.lasso_select_images), selectImages) { selectImages = it; emit() } }
+            add { MenuSwitch(stringResource(R.string.caption_switch_back), switchBack) { switchBack = it; emit() } }
         })
     }
 }
@@ -540,24 +732,41 @@ fun TapeConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
 fun InsertSpaceConfigPopup(editor: Editor, onDismiss: () -> Unit) {
     val base = remember { editor.toolConfig(Tool.INSERT_SPACE) }
     var color by remember { mutableStateOf(base.colorOverride) }
+    var keepLength by remember { mutableStateOf(base.insertSpaceKeepPageLength) }
+    var coverMode by remember { mutableStateOf(base.insertSpaceCoverMode) }
 
-    fun pick(next: Rgba?) {
-        color = next
-        editor.updateToolConfig(Tool.INSERT_SPACE, base.copy(colorOverride = next))
+    fun emit() {
+        editor.updateToolConfig(
+            Tool.INSERT_SPACE,
+            base.copy(
+                colorOverride = color,
+                insertSpaceKeepPageLength = keepLength,
+                insertSpaceCoverMode = coverMode,
+            ),
+        )
     }
 
     ToolMenu(stringResource(R.string.tool_insert_space), onDismiss) {
-        PanelCard(padding = PaddingValues(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 14.dp)) {
-            PanelCaption(stringResource(R.string.caption_colour))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                PanelChip(stringResource(R.string.default_choice), color == null) { pick(null) }
-                SwatchCircles(editor, SwatchRole.PAPER, color) { pick(it) }
+        MenuCard(listOf<MenuGroup> {
+            MenuSwitch(stringResource(R.string.insert_space_keep_page_length), keepLength) {
+                keepLength = it
+                emit()
             }
-        }
+            if (keepLength) {
+                Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                    PanelSegmented(
+                        options = listOf(
+                            stringResource(R.string.insert_space_split),
+                            stringResource(R.string.insert_space_cover),
+                        ),
+                        selected = if (coverMode) 1 else 0,
+                        onSelect = { idx -> coverMode = idx == 1; emit() },
+                        height = 30.dp,
+                        sunken = true,
+                    )
+                }
+            }
+        })
     }
 }
 

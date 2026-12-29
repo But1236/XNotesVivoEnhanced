@@ -196,6 +196,168 @@ internal fun ColorPickerPopup(
     }
 }
 
+/**
+ * Compact side-by-side colour picker combining Spectrum (left) and Swatches + 6 recents (right)
+ * within roughly the same footprint as [ColorPickerPopup].
+ */
+@Composable
+internal fun CombinedColorPickerPopup(
+    initial: Rgba?,
+    recents: List<Rgba>,
+    onDismiss: () -> Unit,
+    onPick: (Rgba) -> Unit,
+) {
+    val was = remember { initial?.copy(a = 255) }
+    var current by remember { mutableStateOf(was ?: Rgba(0, 0, 0)) }
+    val startHsv = remember { ColorMath.rgbToHsv(current) }
+    var hue by remember { mutableStateOf(startHsv[0]) }
+    var sat by remember { mutableStateOf(startHsv[1]) }
+    var value by remember { mutableStateOf(startHsv[2]) }
+
+    fun applyLive(c: Rgba) {
+        current = c
+        val hsv = ColorMath.rgbToHsv(c)
+        if (hsv[1] > 1e-4 && hsv[2] > 1e-4) hue = hsv[0]
+        if (hsv[2] > 1e-4) sat = hsv[1]
+        value = hsv[2]
+    }
+    fun commit(c: Rgba) { applyLive(c); onPick(c) }
+
+    val palette = LocalPalette.current
+    val sixRecents = remember(recents) { recents.take(6) }
+
+    DropdownMenu(
+        expanded = true,
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        containerColor = panelColors().sheet,
+    ) {
+        ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.25.em)) {
+            Column(
+                Modifier.width(336.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PanelCard(padding = PaddingValues(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        // Left: Spectrum (compact SV square + Hue bar)
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.spectrum),
+                                color = palette.textDim.toComposeColor(),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                            val pure = ColorMath.hsvToRgb(hue, 1.0, 1.0).toComposeColor()
+                            Canvas(
+                                Modifier.fillMaxWidth().aspectRatio(1f).pickByDrag({ onPick(current) }) { at, size ->
+                                    val s = (at.x / size.width).coerceIn(0f, 1f).toDouble()
+                                    val v = (1f - at.y / size.height).coerceIn(0f, 1f).toDouble()
+                                    sat = s
+                                    value = v
+                                    current = ColorMath.hsvToRgb(hue, s, v)
+                                },
+                            ) {
+                                val corner = CornerRadius(8.dp.toPx())
+                                drawRoundRect(Brush.horizontalGradient(listOf(Color.White, pure)), cornerRadius = corner)
+                                drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)), cornerRadius = corner)
+                                val inset = 3.dp.toPx()
+                                val at = Offset(
+                                    (sat.toFloat() * size.width).coerceIn(inset, size.width - inset),
+                                    ((1f - value.toFloat()) * size.height).coerceIn(inset, size.height - inset),
+                                )
+                                drawKnob(at, 8.dp.toPx(), 2.dp.toPx(), current.toComposeColor())
+                            }
+                            HueSliderBar(
+                                hue = hue,
+                                onHue = { h ->
+                                    hue = h
+                                    current = ColorMath.hsvToRgb(h, sat, value)
+                                },
+                                onCommit = { onPick(current) },
+                                height = 22.dp,
+                                trackThickness = 10.dp,
+                                knobRadius = 9.dp,
+                            )
+                        }
+                        // Right: Swatches matrix + 6 recent colours
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.swatches),
+                                color = palette.textDim.toComposeColor(),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                            SwatchMatrix(current, { commit(it) }, Modifier.fillMaxWidth().aspectRatio(1f))
+                            Row(
+                                Modifier.fillMaxWidth().height(22.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                for (i in 0 until 6) {
+                                    Box(Modifier.size(19.dp)) {
+                                        sixRecents.getOrNull(i)?.let { c ->
+                                            val selected = c == current
+                                            val base = Modifier.fillMaxSize().clip(CircleShape).clickable { commit(c) }
+                                            Box(
+                                                if (selected) base.border(1.8.dp, palette.text.toComposeColor(), CircleShape).padding(3.dp).background(c.toComposeColor(), CircleShape)
+                                                else base.background(c.toComposeColor()).border(0.8.dp, palette.border.toComposeColor(), CircleShape),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                PanelCard(padding = PaddingValues(8.dp)) {
+                    ColorFooter(was, current) { commit(it) }
+                }
+            }
+        }
+    }
+}
+
+/** Reusable horizontal rainbow Hue slider bar with a round knob filled with the pure hue. */
+@Composable
+internal fun HueSliderBar(
+    hue: Double,
+    onHue: (Double) -> Unit,
+    onCommit: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: androidx.compose.ui.unit.Dp = 24.dp,
+    trackThickness: androidx.compose.ui.unit.Dp = 11.dp,
+    knobRadius: androidx.compose.ui.unit.Dp = 10.dp,
+) {
+    val ends = with(LocalDensity.current) { knobRadius.toPx() }
+    val pure = ColorMath.hsvToRgb(hue, 1.0, 1.0).toComposeColor()
+    Canvas(
+        modifier.fillMaxWidth().height(height).pickByDrag(onCommit) { at, size ->
+            onHue(((at.x - ends) / (size.width - 2 * ends)).coerceIn(0f, 1f) * 360.0)
+        },
+    ) {
+        val hues = (0..12).map { ColorMath.hsvToRgb(it * 30.0, 1.0, 1.0).toComposeColor() }
+        val thick = trackThickness.toPx()
+        drawRoundRect(
+            Brush.horizontalGradient(hues, startX = ends, endX = size.width - ends),
+            topLeft = Offset(0f, (size.height - thick) / 2),
+            size = Size(size.width, thick),
+            cornerRadius = CornerRadius(thick / 2),
+        )
+        val x = ends + (hue / 360.0).toFloat().coerceIn(0f, 1f) * (size.width - 2 * ends)
+        drawKnob(Offset(x, size.height / 2), knobRadius.toPx(), 2.5.dp.toPx(), pure)
+    }
+}
+
 @Composable
 private fun EyedropperButton(onClick: () -> Unit) {
     val label = stringResource(R.string.eyedropper)

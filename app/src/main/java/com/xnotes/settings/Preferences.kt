@@ -117,6 +117,8 @@ data class Preferences(
     val sidebarColours: Boolean = true,
     val sidebarTrash: Boolean = true,
     val sidebarSync: Boolean = true,
+    /** Master switch for automatic scheduled/background sync across all cloud targets. */
+    val syncAutoEnabled: Boolean = true,
     /** When notes another device put on Drive come down: "open" (when tapped) or "auto" (as soon as they are seen). */
     val syncDownloads: String = "open",
     /** Minutes between sync checks while xnotes is on screen; 0 checks only when asked. */
@@ -226,6 +228,7 @@ data class Preferences(
         .put("sidebar_colours", sidebarColours)
         .put("sidebar_trash", sidebarTrash)
         .put("sidebar_sync", sidebarSync)
+        .put("sync_auto_enabled", syncAutoEnabled)
         .put("sync_downloads", syncDownloads)
         .put("sync_interval", syncInterval)
         .put("sync_wifi_only", syncWifiOnly)
@@ -376,6 +379,7 @@ data class Preferences(
                 sidebarColours = o.optBoolean("sidebar_colours", true),
                 sidebarTrash = o.optBoolean("sidebar_trash", true),
                 sidebarSync = o.optBoolean("sidebar_sync", true),
+                syncAutoEnabled = o.optBoolean("sync_auto_enabled", true),
                 syncDownloads = o.optString("sync_downloads", "open").takeIf { it == "open" || it == "auto" } ?: "open",
                 syncInterval = o.optInt("sync_interval", 3).takeIf { it in SYNC_INTERVALS } ?: 3,
                 syncWifiOnly = o.optBoolean("sync_wifi_only", false),

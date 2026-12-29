@@ -470,9 +470,20 @@ class CanvasView @JvmOverloads constructor(
         // directly instead of scanning every page on every animation frame in a large document.
         val drawable = st.drawablePageRange()
 
+        val roomPageIdx = if (room != null && room.live && !room.fixedLength && room.shiftUpper) {
+            st.document.pages.indexOf(room.page)
+        } else -1
+
+        val fixedRoomIdx = if (room != null && room.live && room.fixedLength) {
+            st.document.pages.indexOf(room.page)
+        } else -1
+
         for (i in drawable) {
-            val pr = st.pageRects.getOrNull(i) ?: continue
-            if (!pr.intersects(visible)) continue
+            val rawPr = st.pageRects.getOrNull(i) ?: continue
+            val pr = if (roomPageIdx > 0 && i < roomPageIdx && room != null) {
+                rawPr.translate(0.0, -room.shift)
+            } else rawPr
+            if (!pr.intersects(visible) && !(room != null && room.page === st.document.pages[i] && roomPageIdx >= 0)) continue
             val page = st.document.pages[i]
             if (room != null && room.page === page) {
                 drawRoomPage(r, st, page, pr, room, visible)
@@ -480,6 +491,13 @@ class CanvasView @JvmOverloads constructor(
             }
 
             drawPage(r, st, page, pr, visible)
+            if (room != null && fixedRoomIdx >= 0) {
+                val isNext = !room.shiftUpper && i == fixedRoomIdx + 1
+                val isPrev = room.shiftUpper && i == fixedRoomIdx - 1
+                if (isNext || isPrev) {
+                    drawFixedOverflowPreview(r, st, room, page, pr, visible, upward = isPrev)
+                }
+            }
         }
         r.restore()
 
@@ -603,7 +621,12 @@ class CanvasView @JvmOverloads constructor(
         if (st.pageBorders) {
             borderPaint.color = st.palette.paperBorder.toArgb()
             for (i in drawable) {
-                val pr = st.pageRects.getOrNull(i) ?: continue
+                val rawPr = st.pageRects.getOrNull(i) ?: continue
+                val pr = when {
+                    room != null && roomPageIdx > 0 && i < roomPageIdx -> rawPr.translate(0.0, -room.shift)
+                    room != null && roomPageIdx >= 0 && i == roomPageIdx -> Rect(rawPr.left, rawPr.top - room.shift, rawPr.right, rawPr.bottom)
+                    else -> rawPr
+                }
                 if (pr.intersects(visible)) drawPageBorder(canvas, pr, st.zoom, origin)
             }
             neighbour?.let { (row, offset) ->
@@ -670,14 +693,18 @@ class CanvasView @JvmOverloads constructor(
      * the cut cannot split is drawn live where it stays. A layer rebuilt since is drawn as it is.
      */
     private fun drawRoomPage(r: AndroidRenderer, st: CanvasState, page: Page, pr: Rect, v: RoomView, visible: Rect) {
-        st.fillPaper(r, page, pr)
+        // When growing upward live, expand the visual paper & clip rect upward instead of pushing the bottom edge down.
+        val drawPr = if (v.live && !v.fixedLength && v.shiftUpper) {
+            Rect(pr.left, pr.top - v.shift, pr.right, pr.bottom)
+        } else pr
+        st.fillPaper(r, page, drawPr)
         val seen = st.displayRectToPage(page, visible.translate(-pr.left, -pr.top))
         // Asked for so a settled room's changed footprint schedules the rebuilds that end it.
         st.askFor(page, seen)
         val bg = st.roomBackground(page, v, seen)
         val ink = st.roomInk(page, v, seen)
         r.withSave {
-            r.clipRect(pr)
+            r.clipRect(drawPr)
             r.translate(pr.left, pr.top)
             st.applyPageTransform(r, page)
             when {
@@ -689,12 +716,12 @@ class CanvasView @JvmOverloads constructor(
             if (bg != null || !st.hasBackgroundBuilt(page)) st.paintRoomPaper?.invoke(v, r)
         }
         r.withSave {
-            r.clipRect(pr)
+            r.clipRect(drawPr)
             r.translate(pr.left, pr.top)
             paintUnderInk(r, st, page, seen)
         }
         r.withSave {
-            r.clipRect(pr)
+            r.clipRect(drawPr)
             r.translate(pr.left, pr.top)
             st.applyPageTransform(r, page)
             // What stays put is out of the old ink layer, so it is drawn here until a layer that holds it lands.
@@ -705,15 +732,59 @@ class CanvasView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Live cross-page preview for fixed-length Split mode: draws the slice of [v.page]'s ink that
+     * has been pushed past the bottom edge (onto the next page's top) or past the top edge (onto
+     * the previous page's bottom) directly onto [adjPage].
+     */
+    private fun drawFixedOverflowPreview(
+        r: AndroidRenderer,
+        st: CanvasState,
+        v: RoomView,
+        adjPage: Page,
+        adjPr: Rect,
+        visible: Rect,
+        upward: Boolean,
+    ) {
+        val src = v.page
+        val seen = st.displayRectToPage(src, visible.translate(-adjPr.left, -adjPr.top))
+        val ink = st.roomInk(src, v, seen) ?: return
+        val far = 1e9
+        r.withSave {
+            r.clipRect(adjPr)
+            r.translate(adjPr.left, adjPr.top)
+            st.applyPageTransform(r, adjPage)
+            if (upward) {
+                // Source Y in [0, min(v.split, v.shift)] moves to adjPage Y = y - v.shift + adjPage.height
+                val srcEnd = minOf(v.split, v.shift)
+                if (srcEnd <= 0.0) return@withSave
+                r.translate(0.0, adjPage.height - v.shift)
+                r.clipRect(Rect.ltrb(-far, 0.0, far, srcEnd))
+            } else {
+                // Source Y in [max(v.resume, src.height - v.shift), src.height] moves to adjPage Y = y + v.shift - src.height
+                val srcStart = maxOf(v.resume, src.height - v.shift)
+                if (srcStart >= src.height) return@withSave
+                r.translate(0.0, v.shift - src.height)
+                r.clipRect(Rect.ltrb(-far, srcStart, far, src.height))
+            }
+            st.drawBands(r, ink)
+        }
+    }
+
     /** A page layer built before [v]'s room, drawn cut at it: what lay before the room in place, what lay past it moved on. */
     private fun drawCut(r: AndroidRenderer, v: RoomView, draw: () -> Unit) {
         val far = 1e9
         r.withSave {
+            if (v.shiftUpper) {
+                if (v.sideways) r.translate(-v.shift, 0.0) else r.translate(0.0, -v.shift)
+            }
             r.clipRect(if (v.sideways) Rect.ltrb(-far, -far, v.split, far) else Rect.ltrb(-far, -far, far, v.split))
             draw()
         }
         r.withSave {
-            if (v.sideways) r.translate(v.shift, 0.0) else r.translate(0.0, v.shift)
+            if (!v.shiftUpper) {
+                if (v.sideways) r.translate(v.shift, 0.0) else r.translate(0.0, v.shift)
+            }
             r.clipRect(if (v.sideways) Rect.ltrb(v.resume, -far, far, far) else Rect.ltrb(-far, v.resume, far, far))
             draw()
         }
@@ -722,8 +793,11 @@ class CanvasView @JvmOverloads constructor(
     /** The room page's highlights while the pen drags: each cut at the room like the layers under it. */
     private fun drawRoomHighlighters(r: AndroidRenderer, st: CanvasState, page: Page, pr: Rect, v: RoomView) {
         val far = 1e9
+        val drawPr = if (v.live && !v.fixedLength && v.shiftUpper) {
+            Rect(pr.left, pr.top - v.shift, pr.right, pr.bottom)
+        } else pr
         r.withSave {
-            r.clipRect(pr)
+            r.clipRect(drawPr)
             r.translate(pr.left, pr.top)
             st.applyPageTransform(r, page)
             for (item in page.items) {
@@ -732,11 +806,16 @@ class CanvasView @JvmOverloads constructor(
                 val faint = if (st.fade?.fades(item) == true) com.xnotes.core.audio.InkFade.ALPHA else 1.0
                 val alpha = item.renderColor.a / 255.0 * faint
                 r.withSave {
+                    if (v.shiftUpper) {
+                        if (v.sideways) r.translate(-v.shift, 0.0) else r.translate(0.0, -v.shift)
+                    }
                     r.clipRect(if (v.sideways) Rect.ltrb(-far, -far, v.split, far) else Rect.ltrb(-far, -far, far, v.split))
                     r.drawRasterBlended(hc.surface, hc.cover, alpha, item.blendMode)
                 }
                 r.withSave {
-                    if (v.sideways) r.translate(v.shift, 0.0) else r.translate(0.0, v.shift)
+                    if (!v.shiftUpper) {
+                        if (v.sideways) r.translate(v.shift, 0.0) else r.translate(0.0, v.shift)
+                    }
                     r.clipRect(if (v.sideways) Rect.ltrb(v.resume, -far, far, far) else Rect.ltrb(-far, v.resume, far, far))
                     r.drawRasterBlended(hc.surface, hc.cover, alpha, item.blendMode)
                 }

@@ -114,6 +114,10 @@ class RoomView(
     val live: Boolean = true,
     /** The colour room opening here takes, or null for the page's own. */
     val color: Rgba? = null,
+    /** When true, the upper/near side shifts by `-shift` while the lower/far side stays pinned. */
+    val shiftUpper: Boolean = false,
+    /** When true, the page's rendered height stays unchanged during live preview (fixed-length split mode). */
+    val fixedLength: Boolean = false,
 ) {
     /** Anchored items drawn under the ink: dropped colour, which lies under the lines it fills. */
     val fills: List<CanvasItem> get() = anchored.filter { it is com.xnotes.core.model.ShapeItem && it.isFill }
@@ -349,7 +353,7 @@ class CanvasState(
     /** How much the room still under the pen adds to [page] along one axis: none once the page itself has it. */
     private fun roomGrowth(page: Page, sideways: Boolean): Double {
         val v = roomView ?: return 0.0
-        return if (v.live && v.page === page && v.sideways == sideways) v.shift else 0.0
+        return if (v.live && !v.fixedLength && !v.shiftUpper && v.page === page && v.sideways == sideways) v.shift else 0.0
     }
 
     /**

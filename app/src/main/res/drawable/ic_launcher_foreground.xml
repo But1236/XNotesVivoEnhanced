@@ -1,17 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher icon foreground: the broad-nib X on its slab, the slab's top faces lit. -->
+<!--
+  Modern flat 2D launcher icon foreground:
+  The original xnotes broad-nib calligraphic X centered at (54, 54) with softly rounded outer
+  corners and crisp inner crossing notches, filled with a luminous Gemini-inspired 4-color mesh gradient.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Base fill: bright luminous blue -->
     <path
-        android:fillColor="#FF4A34B0"
-        android:pathData="M32.292,41.354L44.292,57.354L32.292,73.354L38.292,73.354L51.383,66.809L56.292,73.354L62.292,73.354L75.708,66.646L63.708,50.646L75.708,34.646L69.708,34.646L56.617,41.191L51.708,34.646L45.708,34.646Z" />
+        android:pathData="M50.268,36.726Q48.708,34.646 46.382,35.809L37.618,40.191Q35.292,41.354 36.852,43.434L47.292,57.354L36.372,71.914Q35.292,73.354 36.902,72.549L47.053,67.474Q48.708,66.646 49.818,65.165L51.484,62.944L57.732,71.274Q59.292,73.354 61.618,72.191L70.382,67.809Q72.708,66.646 71.148,64.566L60.708,50.646L71.628,36.086Q72.708,34.646 71.098,35.451L60.947,40.526Q59.292,41.354 58.182,42.835L56.516,45.056Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="72"
+                android:startY="34"
+                android:endX="35"
+                android:endY="74">
+                <item android:offset="0.0" android:color="#FF4E8FF7" />
+                <item android:offset="0.55" android:color="#FF3B82F6" />
+                <item android:offset="1.0" android:color="#FF5A9BFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft red radial glow (top-left arm) -->
     <path
-        android:fillColor="#FF8D73FF"
-        android:pathData="M45.708,34.646L32.292,41.354L38.292,41.354L51.708,34.646ZM69.708,34.646L56.617,41.191L56.739,41.354L62.292,41.354L75.708,34.646Z" />
+        android:pathData="M50.268,36.726Q48.708,34.646 46.382,35.809L37.618,40.191Q35.292,41.354 36.852,43.434L47.292,57.354L36.372,71.914Q35.292,73.354 36.902,72.549L47.053,67.474Q48.708,66.646 49.818,65.165L51.484,62.944L57.732,71.274Q59.292,73.354 61.618,72.191L70.382,67.809Q72.708,66.646 71.148,64.566L60.708,50.646L71.628,36.086Q72.708,34.646 71.098,35.451L60.947,40.526Q59.292,41.354 58.182,42.835L56.516,45.056Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="41"
+                android:centerY="41"
+                android:gradientRadius="25">
+                <item android:offset="0.0" android:color="#FFEA4335" />
+                <item android:offset="0.48" android:color="#99F06256" />
+                <item android:offset="1.0" android:color="#00EA4335" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft yellow radial glow (bottom-left arm) -->
     <path
-        android:fillColor="#FFFF6B9A"
-        android:pathData="M51.708,34.646L38.292,41.354L50.292,57.354L38.292,73.354L51.708,66.646L54.484,62.944L62.292,73.354L75.708,66.646L63.708,50.646L75.708,34.646L62.292,41.354L59.516,45.056Z" />
+        android:pathData="M50.268,36.726Q48.708,34.646 46.382,35.809L37.618,40.191Q35.292,41.354 36.852,43.434L47.292,57.354L36.372,71.914Q35.292,73.354 36.902,72.549L47.053,67.474Q48.708,66.646 49.818,65.165L51.484,62.944L57.732,71.274Q59.292,73.354 61.618,72.191L70.382,67.809Q72.708,66.646 71.148,64.566L60.708,50.646L71.628,36.086Q72.708,34.646 71.098,35.451L60.947,40.526Q59.292,41.354 58.182,42.835L56.516,45.056Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="41"
+                android:centerY="69"
+                android:gradientRadius="25">
+                <item android:offset="0.0" android:color="#FFFBBC05" />
+                <item android:offset="0.50" android:color="#A8FDD24A" />
+                <item android:offset="1.0" android:color="#00FBBC05" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft green radial glow (bottom-right arm) -->
+    <path
+        android:pathData="M50.268,36.726Q48.708,34.646 46.382,35.809L37.618,40.191Q35.292,41.354 36.852,43.434L47.292,57.354L36.372,71.914Q35.292,73.354 36.902,72.549L47.053,67.474Q48.708,66.646 49.818,65.165L51.484,62.944L57.732,71.274Q59.292,73.354 61.618,72.191L70.382,67.809Q72.708,66.646 71.148,64.566L60.708,50.646L71.628,36.086Q72.708,34.646 71.098,35.451L60.947,40.526Q59.292,41.354 58.182,42.835L56.516,45.056Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="67"
+                android:centerY="68"
+                android:gradientRadius="24">
+                <item android:offset="0.0" android:color="#FF34A853" />
+                <item android:offset="0.50" android:color="#994EC770" />
+                <item android:offset="1.0" android:color="#0034A853" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
 </vector>

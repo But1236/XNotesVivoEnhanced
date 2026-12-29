@@ -682,7 +682,7 @@ private fun Command(
             .padding(SIDEBAR_ROW_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = (if (selected) palette.selectionForeground else palette.accent).toComposeColor()
+        val tint = (if (selected) palette.selectionForeground else palette.textDim).toComposeColor()
         if (mark != null) mark(tint) else Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
         Text(
@@ -716,14 +716,19 @@ private fun rememberSyncTally(live: () -> Boolean): SyncTally {
     return tally
 }
 
-/** The Sync entry's arrows, turning while notes move. */
+/** The Sync entry's hand-drawn cloud icon, gently pulsing while notes move. */
 @Composable
 private fun SyncArrows(tint: Color, label: String, live: () -> Boolean) {
-    val turning = live() && rememberSyncTally(live).left > 0
-    val angle = if (turning) {
-        rememberInfiniteTransition(label = "syncTurn").animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "syncAngle")
-    } else null
-    Icon(XnotesIcons.sync, label, tint = tint, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle?.value ?: 0f })
+    val moving = live() && rememberSyncTally(live).left > 0
+    val alpha = if (moving) {
+        rememberInfiniteTransition(label = "syncCloud").animateFloat(
+            0.45f,
+            1f,
+            infiniteRepeatable(tween(900, easing = LinearEasing), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "syncCloudAlpha",
+        ).value
+    } else 1f
+    Icon(XnotesIcons.cloud, label, tint = tint.copy(alpha = alpha), modifier = Modifier.size(20.dp))
 }
 
 /** The Sync entry's badge: the questions waiting in red, a red ! when sync stopped, else the notes left while they move. */
@@ -778,7 +783,7 @@ private fun RailItem(
                     .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent, pill),
                 contentAlignment = Alignment.Center,
             ) {
-                val tint = (if (selected) palette.selectionForeground else palette.accent).toComposeColor()
+                val tint = (if (selected) palette.selectionForeground else palette.textDim).toComposeColor()
                 if (mark != null) mark(tint) else Icon(icon, if (labelled) null else label, tint = tint, modifier = Modifier.size(20.dp))
             }
             if (labelled) {
